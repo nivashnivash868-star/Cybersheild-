@@ -1,5 +1,10 @@
 # CYBERSHIELD AI
 
+**Security operations · Explainable triage · Human-approved response**
+
+[Author portfolio](https://my-portfolio-fkmb.vercel.app/) · [Architecture](#architecture) · [Local setup](#run-it) · [Verification](#verification-status)
+
+
 An integrated security operations platform: it collects security data from your own sources, detects and
 investigates threats with a tiered SOC (levels 1 and 2 automated, level 3 human), blocks through approval-gated
 firewall feeds, and records everything in a tamper-evident audit log.
