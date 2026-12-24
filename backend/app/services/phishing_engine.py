@@ -1,11 +1,12 @@
 import uuid
 import re
-import math
+import unicodedata
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 from typing import List, Dict, Any, Tuple
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import FeatureUnion
 from app.schemas import IndicatorDetail, PhishingAnalysisResponse
 from app.utils.ssrf_guard import validate_url_safe_for_inspection
 
@@ -42,7 +43,7 @@ class PhishingDetector:
 
     def _initialize_ml_model(self):
         """
-        Train a calibrated baseline NLP/text classifier for phishing signals.
+        Small supervised baseline. Uncalibrated scores are supporting evidence only.
         """
         training_corpus = [
             # Phishing / Scam samples
@@ -58,6 +59,12 @@ class PhishingDetector:
             ("DocuSign: CEO has sent you an urgent contract to sign. Access document via secure portal.", 1),
             ("Your Apple ID has been locked for security reasons. Enter your recovery key to unlock.", 1),
             ("SMS Alert: USPS delivery exception. Redeliver package by confirming residential address.", 1),
+            ("Confirm the security code by return mail to recover this device.", 1),
+            ("You must provide the one time password or your access will expire.", 1),
+            ("Transfer funds to the replacement vendor account before close of business.", 1),
+            ("Send the authentication token to our billing agent to cancel the charge.", 1),
+            ("The director needs prepaid vouchers. Purchase them now and forward the codes.", 1),
+            ("Your tax rebate expires soon. Follow this link to get paid.", 1),
             # Benign / Legitimate samples
             ("Hi team, attached is the meeting agenda for Thursday's architecture review. See you in the conference room.", 0),
             ("Your weekly project summary: 14 tickets completed, 3 pull requests merged. Good job everyone.", 0),
@@ -71,12 +78,21 @@ class PhishingDetector:
             ("Code review requested for PR #245: Added unit tests for database connection pooling.", 0),
             ("The project sprint kickoff is set for Monday morning. Please review the backlog items.", 0),
             ("Your subscription renewal receipt for the annual cloud storage service plan.", 0),
+            ("We will discuss identity verification and password hygiene in class tomorrow.", 0),
+            ("Your monthly bank statement is ready. No action is necessary.", 0),
+            ("Our support staff will never ask you for any authentication codes.", 0),
+            ("Attached are the minutes of the finance team meeting and compliance guidance.", 0),
+            ("Your contribution was received. Here is a copy of the receipt.", 0),
+            ("Training materials for the annual fraud prevention seminar are available online.", 0),
         ]
-        
+
         texts = [x[0] for x in training_corpus]
         labels = [x[1] for x in training_corpus]
         
-        self.vectorizer = TfidfVectorizer(ngram_range=(1, 2), min_df=1, lowercase=True)
+        self.vectorizer = FeatureUnion([
+            ("words", TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True)),
+            ("characters", TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), sublinear_tf=True)),
+        ])
         X = self.vectorizer.fit_transform(texts)
         self.classifier = LogisticRegression(C=2.0, max_iter=200)
         self.classifier.fit(X, labels)
@@ -199,7 +215,7 @@ class PhishingDetector:
             ))
 
         # 6. Embedded '@' symbol in URL
-        if "@" in raw_cleaned:
+        if parsed.username is not None:
             score += 35
             indicators.append(IndicatorDetail(
                 category="URI Deception",
@@ -241,10 +257,10 @@ class PhishingDetector:
         if ml_prob > 0.65:
             indicators.append(IndicatorDetail(
                 category="Machine Learning Classifier",
-                signal=f"Trained NLP Model Classification ({int(ml_prob * 100)}% Phishing Confidence)",
+                signal=f"Text model score {round(ml_prob * 100)}/100",
                 weight=ml_score_contrib,
                 severity="High" if ml_prob > 0.8 else "Medium",
-                description="Trained TF-IDF n-gram model detected semantic similarity to verified phishing and scam attack vectors."
+                description="The URL tokens resemble some synthetic phishing messages in the training set."
             ))
             score += ml_score_contrib
 
@@ -280,13 +296,15 @@ class PhishingDetector:
             explanation=explanation,
             recommended_precautions=precautions,
             features_extracted=extracted_features,
-            reputation_status="Heuristic/ML Analysis (Live Reputation API key not configured in .env)"
+            reputation_status="Local analysis only. No message or URL was submitted to a reputation service."
         )
 
     def analyze_message(self, content: str, submission_type: str, email_subject: str = None, sender_info: str = None) -> PhishingAnalysisResponse:
         indicators: List[IndicatorDetail] = []
         combined_text = f"{email_subject or ''} {content}".strip()
-        lower_text = combined_text.lower()
+        normalized = unicodedata.normalize("NFKC", combined_text)
+        normalized = re.sub(r"[\u200b-\u200d\ufeff]", "", normalized)
+        lower_text = " ".join(normalized.casefold().split())
         score = 8
 
         extracted_features = {
@@ -297,73 +315,57 @@ class PhishingDetector:
             "has_sender": bool(sender_info)
         }
 
-        # 1. Urgent call to action / Coercive psychology
-        urgency_matches = [u for u in URGENCY_TRIGGERS if u in lower_text]
-        if urgency_matches:
-            added = min(len(urgency_matches) * 15, 45)
-            score += added
-            indicators.append(IndicatorDetail(
-                category="Social Engineering",
-                signal=f"Coercive Urgency Trigger ({', '.join(urgency_matches[:3])})",
-                weight=added,
-                severity="High",
-                description="Message induces artificial panic, immediate deadlines, or financial consequences to bypass victim critical thinking."
-            ))
+        def signal(category, name, weight, description):
+            nonlocal score
+            score += weight
+            indicators.append(IndicatorDetail(category=category, signal=name, weight=weight,
+                                              severity="High" if weight >= 30 else "Medium",
+                                              description=description))
 
-        # 2. Financial / Wire / Gift card requests (Business Email Compromise - BEC)
-        bec_terms = ["wire transfer", "gift card", "direct deposit", "routing number", "invoice payment", "w-2", "cryptocurrency"]
-        bec_hits = [t for t in bec_terms if t in lower_text]
-        if bec_hits:
-            score += 35
-            indicators.append(IndicatorDetail(
-                category="Fraud Pattern (BEC)",
-                signal=f"Direct Financial Action Request ({', '.join(bec_hits)})",
-                weight=35,
-                severity="Critical",
-                description="Classic Business Email Compromise (BEC) pattern requesting unauthorized fund disbursement or payment method modification."
-            ))
+        # Require an action in context. Mentions in a receipt or an awareness notice are weak evidence.
+        urgent = [u for u in URGENCY_TRIGGERS if u in lower_text
+                  and u not in {"gift card", "wire transfer", "payroll direct deposit"}]
+        if urgent:
+            signal("Social Engineering", "Urgency or account pressure", min(14 * len(urgent), 35),
+                   "This message uses deadline or account restriction language.")
 
-        # 3. Credential Harvesting prompts
-        cred_prompts = ["verify your account", "confirm your password", "login here", "reset password", "two-factor", "otp code", "security question"]
-        cred_hits = [p for p in cred_prompts if p in lower_text]
-        if cred_hits:
-            score += 30
-            indicators.append(IndicatorDetail(
-                category="Credential Harvesting",
-                signal=f"Identity Verification Directive ({', '.join(cred_hits[:2])})",
-                weight=30,
-                severity="High",
-                description="Message directs recipient to external input mechanisms for authentication tokens or credentials."
-            ))
+        def requests(pattern):
+            for match in re.finditer(pattern, lower_text):
+                prefix = lower_text[max(0, match.start() - 35):match.start()]
+                if not re.search(r"\b(?:never|do not|don't|don’t|should not|must not)\s+(?:ever\s+)?$", prefix):
+                    return True
+            return False
 
-        # 4. Embedded URLs in text
-        found_urls = re.findall(r"https?://[^\s]+", combined_text)
-        extracted_features["embedded_urls_count"] = len(found_urls)
-        if found_urls:
-            score += 15
-            indicators.append(IndicatorDetail(
-                category="Embedded Links",
-                signal=f"Embedded Hyperlinks Detected ({len(found_urls)} link(s))",
-                weight=15,
-                severity="Medium",
-                description="Contains embedded web destinations. Attackers frequently use clickable anchors to lead victims to spoofed portals."
-            ))
+        if requests(r"\b(?:send|share|forward|enter|provide|reply|confirm|disclose|submit|text|supply|type)\b"
+                    r"[^.!?;]{0,42}\b(?:otp|passcode|pin|password|credentials?|recovery (?:key|phrase)|"
+                    r"(?:security|authentication|verification|one[ -]time|2fa|mfa) (?:code|token|password))\b"):
+            signal("Credential Harvesting", "Request for a secret", 54,
+                   "The sender asks the recipient to supply a credential or verification code.")
+        elif requests(r"\b(?:verify your (?:account|identity)|login here|reset (?:your )?password)\b"):
+            signal("Credential Harvesting", "Account verification request", 28,
+                   "The message directs the reader to verify or reset an account.")
 
-        # 5. ML Model NLP Prediction
-        X_test = self.vectorizer.transform([combined_text])
-        ml_prob = float(self.classifier.predict_proba(X_test)[0][1])
-        ml_contrib = int(ml_prob * 35)
-        extracted_features["ml_phishing_probability"] = round(ml_prob, 3)
+        if requests(r"\b(?:send|make|buy|purchase|change|update|arrange|process|pay|initiate|transfer|wire)\b"
+                    r"[^.!?;]{0,56}\b(?:gift cards?|vouchers?|wire transfer|direct deposit|invoice|funds|"
+                    r"routing number|bank (?:details|account)|money|payment|cryptocurrency)\b"):
+            signal("Fraud Pattern (BEC)", "Financial action requested", 45,
+                   "The message asks for a transfer, a purchase or a change to payment instructions.")
 
-        if ml_prob > 0.50:
-            indicators.append(IndicatorDetail(
-                category="Machine Learning Classifier",
-                signal=f"NLP Language Model Score ({int(ml_prob * 100)}% Threat Probability)",
-                weight=ml_contrib,
-                severity="High" if ml_prob > 0.75 else "Medium",
-                description="Scikit-learn logistic regression engine evaluated language structure as strongly matching fraudulent correspondence."
-            ))
-            score += ml_contrib
+        links = re.findall(r"https?://[^\s]+", lower_text)
+        extracted_features["embedded_urls_count"] = len(links)
+        if links:
+            action = bool(re.search(r"\b(?:click|claim|pay now|unlock|sign in|verify|log in|reactivate|restore)\b", lower_text))
+            signal("Embedded Links", "Link with an action request" if action else "Embedded link",
+                   28 if action else 8, "The message includes a web address. No destination was fetched.")
+
+        features = self.vectorizer.transform([lower_text])
+        model_score = float(self.classifier.predict_proba(features)[0][1])
+        extracted_features["ml_phishing_probability"] = round(model_score, 3)
+        # Near-prior scores add little evidence. Avoid an abrupt 17-point jump at 0.50.
+        contribution = round(max(0.0, model_score - 0.5) * 70)
+        if contribution:
+            signal("Machine Learning Classifier", f"Text model score {round(model_score * 100)}/100",
+                   contribution, "Word and character patterns resemble training examples. This score is uncalibrated.")
 
         final_score = min(max(score, 3), 99)
         risk_category = self._score_to_category(final_score)
@@ -388,7 +390,7 @@ class PhishingDetector:
             indicators=indicators if indicators else [
                 IndicatorDetail(
                     category="Heuristic Evaluation",
-                    signal="Normal Conversational Tone",
+                    signal="No strong message signals",
                     weight=0,
                     severity="Low",
                     description="No coercive deadlines, banking routing requests, or credential harvest vectors detected."
@@ -397,7 +399,7 @@ class PhishingDetector:
             explanation=explanation,
             recommended_precautions=precautions,
             features_extracted=extracted_features,
-            reputation_status="Heuristic/ML Analysis (Live Reputation API key not configured in .env)"
+            reputation_status="Local analysis only. No message or URL was submitted to a reputation service."
         )
 
     def _score_to_category(self, score: int) -> str:

@@ -171,8 +171,7 @@ class FileAnalyzer:
         else:
             reputation_result["notice"] = (
                 "No known signature match in internal SOC registry. "
-                "VirusTotal API key is not configured in .env; external threat intelligence reputation lookup was skipped."
-                if not settings.VIRUSTOTAL_API_KEY else "External reputation service queried successfully."
+                "No external file lookup was performed."
             )
 
         final_score = min(max(score, 2), 99)

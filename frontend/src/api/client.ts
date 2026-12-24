@@ -1,5 +1,5 @@
 import {
-  DashboardMetrics, ThreatSeverityDistribution, ActivityDataPoint,
+  DashboardMetrics, ThreatSeverityDistribution, ActivityDataPoint, QueueSnapshot, Analytics, IpReputation,
   SecurityEvent, PhishingAnalysisResult, FileAnalysisResult,
   NetworkAnalysisBatchResult, IncidentDetail, ForensicInvestigation,
   SystemStatusData, UserSession, SessionState, BlocklistEntry, FeedTokenInfo, ZetarisStatus, ZetarisIngestReport, Investigation, CategoryCount, AdminUser, AuditEntry, SocOverview, AgentRun, DecisionRequest, DetectionRule, AdminOverview, SettingDef, PermissionRow, IntegrationRow, Assignable, EventDetail, Employee, MonitoringSource,
@@ -159,15 +159,9 @@ export const api = {
 
   // 24/7 Monitoring Sources
   getMonitoringSources: () => request<MonitoringSource[]>('/monitoring/sources'),
-  getMonitoringHeartbeat: () =>
-    request<{ status: string; active_sources_count: number; sources: MonitoringSource[]; timestamp: string }>(
-      '/monitoring/heartbeat'
-    ),
-  simulateMonitoringPulse: () =>
-    request<{ status: string; pulse_events_generated: number; new_events: SecurityEvent[] }>(
-      '/monitoring/simulate-pulse',
-      { method: 'POST' }
-    ),
+  monitoringCapabilities: () => request<{ can_simulate: boolean }>('/monitoring/capabilities'),
+  simulateMonitoringPulse: (id: string) => request<SecurityEvent>('/monitoring/simulate-pulse',
+    { method: 'POST', body: JSON.stringify({ source_id: id }) }),
 
   // Company Secret Detection (DLP)
   scanDLP: (payload: { content: string; source_location?: string; employee_id?: string; employee_email?: string }) =>
@@ -260,6 +254,12 @@ export const api = {
     }),
 
   // Dashboard
+  monitor: () => new EventSource(`${BASE_URL}/dashboard/stream`, { withCredentials: true }),
+  getQueue: (signal: AbortSignal) => request<QueueSnapshot>('/dashboard/queue', { signal }),
+  getAnalytics: (days: number, includeSimulated: boolean, signal: AbortSignal) =>
+    request<Analytics>(`/dashboard/analytics?days=${days}&include_simulated=${includeSimulated}`, { signal }),
+  checkSourceIP: (eventId: string) => request<IpReputation>(
+    `/events/${encodeURIComponent(eventId)}/reputation`, { method: 'POST' }),
   getDashboardMetrics: () => request<DashboardMetrics>('/dashboard/metrics'),
   getSeverityDistribution: () => request<ThreatSeverityDistribution>('/dashboard/severity-distribution'),
   getActivityTimeline: () => request<ActivityDataPoint[]>('/dashboard/activity-timeline'),
@@ -309,31 +309,36 @@ export const api = {
   getNetworkSamples: () => request<any[]>('/network/sample-scenarios'),
 
   // Incidents
-  getIncidents: (params?: { status?: string; severity?: string; search?: string }) => {
+  getIncidents: (params?: { status?: string; severity?: string; search?: string;
+    openOnly?: boolean; unassigned?: boolean; offset?: number; limit?: number }) => {
     const query = new URLSearchParams();
     if (params?.status && params.status !== 'All') query.set('status', params.status);
     if (params?.severity && params.severity !== 'All') query.set('severity', params.severity);
     if (params?.search) query.set('search', params.search);
+    if (params?.openOnly) query.set('open_only', 'true');
+    if (params?.unassigned) query.set('unassigned', 'true');
+    if (params?.offset) query.set('offset', String(params.offset));
+    if (params?.limit) query.set('limit', String(params.limit));
     return request<IncidentDetail[]>(`/incidents?${query.toString()}`);
   },
-  getIncidentDetail: (id: string) => request<IncidentDetail>(`/incidents/${id}`),
+  getIncidentDetail: (id: string) => request<IncidentDetail>(`/incidents/${encodeURIComponent(id)}`),
   updateIncidentStatus: (id: string, payload: { status: string; analyst_name?: string; comment?: string }) =>
-    request<{ status: string; new_status?: string; decision_id?: number; message?: string }>(`/incidents/${id}/status`, {
+    request<{ status: string; new_status?: string; decision_id?: number; message?: string }>(`/incidents/${encodeURIComponent(id)}/status`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
     }),
   assignIncidentAnalyst: (id: string, assigned_analyst: string) =>
-    request<{ status: string; assigned_analyst: string }>(`/incidents/${id}/assign`, {
+    request<{ status: string; assigned_analyst: string }>(`/incidents/${encodeURIComponent(id)}/assign`, {
       method: 'PATCH',
       body: JSON.stringify({ assigned_analyst }),
     }),
   addIncidentNote: (id: string, payload: { note_text: string }) =>
-    request<{ status: string; note_id: number }>(`/incidents/${id}/notes`, {
+    request<{ status: string; note_id: number }>(`/incidents/${encodeURIComponent(id)}/notes`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
   executeResponseAction: (id: string, payload: { action_type: string; target: string; details?: string; ttl_hours?: number }) =>
-    request<{ status: string; action_status: string; is_simulated: boolean; blocklist_entry_id: number | null; message: string }>(`/incidents/${id}/actions`, {
+    request<{ status: string; action_status: string; is_simulated: boolean; blocklist_entry_id: number | null; message: string }>(`/incidents/${encodeURIComponent(id)}/actions`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
@@ -341,22 +346,26 @@ export const api = {
     request<{ status: string; correlations_created: number; details: any[] }>('/incidents/correlate', {
       method: 'POST',
     }),
-  exportIncidentReportText: (id: string): Promise<string> => requestText(`/incidents/${id}/export?format=text`),
+  exportIncidentReportText: (id: string): Promise<string> => requestText(`/incidents/${encodeURIComponent(id)}/export?format=text`),
 
   // Forensics
   getForensics: (id: string) => request<ForensicInvestigation>(`/forensics/${id}`),
 
   // Events Stream & Acknowledgment
-  getEvents: (params?: { severity?: string; source?: string; search?: string; limit?: number }) => {
+  getEvents: (params?: { severity?: string; source?: string; search?: string; limit?: number;
+    channel?: string; hours?: number; offset?: number }, signal?: AbortSignal) => {
     const query = new URLSearchParams();
     if (params?.severity && params.severity !== 'All') query.set('severity', params.severity);
     if (params?.source && params.source !== 'All') query.set('source', params.source);
     if (params?.search) query.set('search', params.search);
     if (params?.limit) query.set('limit', String(params.limit));
-    return request<SecurityEvent[]>(`/events?${query.toString()}`);
+    if (params?.channel) query.set('channel', params.channel);
+    if (params?.hours) query.set('hours', String(params.hours));
+    if (params?.offset) query.set('offset', String(params.offset));
+    return request<SecurityEvent[]>(`/events?${query.toString()}`, { signal });
   },
   acknowledgeEvent: (eventId: string, acknowledgedBy: string) =>
-    request<{ status: string; message: string }>(`/events/${eventId}/acknowledge`, {
+    request<{ status: string; message: string }>(`/events/${encodeURIComponent(eventId)}/acknowledge`, {
       method: 'PATCH',
       body: JSON.stringify({ acknowledged_by: acknowledgedBy }),
     }),

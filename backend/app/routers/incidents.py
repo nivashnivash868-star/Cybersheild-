@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import PlainTextResponse
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 from app.database import get_db
 from app.models import Incident, IncidentEvidence, InvestigationNote, ResponseAction, AuditLog, SecurityEvent, User
 from app.schemas import (
@@ -20,12 +20,20 @@ router = APIRouter(prefix="/incidents", tags=["Threat Prevention & Incident Resp
 def list_incidents(
     status: Optional[str] = None,
     severity: Optional[str] = None,
-    search: Optional[str] = None,
+    search: Optional[str] = Query(None, max_length=128),
+    open_only: bool = False,
+    unassigned: bool = False,
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db)
 ):
-    query = db.query(Incident)
+    query = db.query(Incident).options(
+        selectinload(Incident.events), selectinload(Incident.notes),
+        selectinload(Incident.actions), selectinload(Incident.evidence_items))
+    if open_only:
+        query = query.filter(Incident.status.in_(("New", "Investigating", "Contained")))
+    if unassigned:
+        query = query.filter(Incident.assigned_analyst == "Unassigned")
     if status and status != "All":
         query = query.filter(Incident.status == status)
     if severity and severity != "All":
@@ -38,7 +46,7 @@ def list_incidents(
             Incident.threat_category.ilike(s) |
             Incident.assigned_analyst.ilike(s)
         )
-    incidents = query.order_by(Incident.created_at.desc()).offset(offset).limit(limit).all()
+    incidents = query.order_by(Incident.created_at.desc(), Incident.id.desc()).offset(offset).limit(limit).all()
     return incidents
 
 @router.get("/{incident_id}", response_model=IncidentDetailResponse)

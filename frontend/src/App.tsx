@@ -2,29 +2,29 @@ import React, { useState, useEffect } from 'react';
 import { Sidebar, NavTab } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
 import { LoginPage } from './pages/LoginPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { EmployeeManagementPage } from './pages/EmployeeManagementPage';
-import { MonitoringCenterPage } from './pages/MonitoringCenterPage';
-import { MonitoringSourcesPage } from './pages/MonitoringSourcesPage';
-import { ThreatDetectionPage } from './pages/ThreatDetectionPage';
-import { DLPPage } from './pages/DLPPage';
 import { URLWarningModal } from './pages/URLWarningModal';
-import { IncidentResponsePage } from './pages/IncidentResponsePage';
-import { EmployeeDashboardPage } from './pages/EmployeeDashboardPage';
-import { ReportsPage } from './pages/ReportsPage';
-import { NotificationsPage } from './pages/NotificationsPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { ForensicsPage } from './pages/ForensicsPage';
-import { FileAnalysisPage } from './pages/FileAnalysisPage';
-import { NetworkAnomalyPage } from './pages/NetworkAnomalyPage';
-import { SystemStatusPage } from './pages/SystemStatusPage';
 import { api, UNAUTHORIZED_EVENT } from './api/client';
-import { BlocklistPage } from './pages/BlocklistPage';
-import { ZetarisPage } from './pages/ZetarisPage';
-import { AdministrationPage } from './pages/AdministrationPage';
-import { SocOperationsPage } from './pages/SocOperationsPage';
-import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { DashboardMetrics, SessionState, UserSession } from './types';
+
+const DashboardPage = React.lazy(() => import('./pages/DashboardPage').then(m => ({ default: m.DashboardPage })));
+const EmployeeManagementPage = React.lazy(() => import('./pages/EmployeeManagementPage').then(m => ({ default: m.EmployeeManagementPage })));
+const MonitoringCenterPage = React.lazy(() => import('./pages/MonitoringCenterPage').then(m => ({ default: m.MonitoringCenterPage })));
+const ThreatDetectionPage = React.lazy(() => import('./pages/ThreatDetectionPage').then(m => ({ default: m.ThreatDetectionPage })));
+const DLPPage = React.lazy(() => import('./pages/DLPPage').then(m => ({ default: m.DLPPage })));
+const IncidentResponsePage = React.lazy(() => import('./pages/IncidentResponsePage').then(m => ({ default: m.IncidentResponsePage })));
+const EmployeeDashboardPage = React.lazy(() => import('./pages/EmployeeDashboardPage').then(m => ({ default: m.EmployeeDashboardPage })));
+const ReportsPage = React.lazy(() => import('./pages/ReportsPage').then(m => ({ default: m.ReportsPage })));
+const NotificationsPage = React.lazy(() => import('./pages/NotificationsPage').then(m => ({ default: m.NotificationsPage })));
+const SettingsPage = React.lazy(() => import('./pages/SettingsPage').then(m => ({ default: m.SettingsPage })));
+const ForensicsPage = React.lazy(() => import('./pages/ForensicsPage').then(m => ({ default: m.ForensicsPage })));
+const FileAnalysisPage = React.lazy(() => import('./pages/FileAnalysisPage').then(m => ({ default: m.FileAnalysisPage })));
+const NetworkAnomalyPage = React.lazy(() => import('./pages/NetworkAnomalyPage').then(m => ({ default: m.NetworkAnomalyPage })));
+const SystemStatusPage = React.lazy(() => import('./pages/SystemStatusPage').then(m => ({ default: m.SystemStatusPage })));
+const BlocklistPage = React.lazy(() => import('./pages/BlocklistPage').then(m => ({ default: m.BlocklistPage })));
+const ZetarisPage = React.lazy(() => import('./pages/ZetarisPage').then(m => ({ default: m.ZetarisPage })));
+const AdministrationPage = React.lazy(() => import('./pages/AdministrationPage').then(m => ({ default: m.AdministrationPage })));
+const SocOperationsPage = React.lazy(() => import('./pages/SocOperationsPage').then(m => ({ default: m.SocOperationsPage })));
+const AdminDashboardPage = React.lazy(() => import('./pages/AdminDashboardPage').then(m => ({ default: m.AdminDashboardPage })));
 
 export function App() {
   const [currentUser, setCurrentUser] = useState<UserSession | null>(null);
@@ -58,26 +58,22 @@ export function App() {
 
   // Any 401 elsewhere in the app means the session ended: return to sign-in.
   useEffect(() => {
-    const onUnauthorized = () => { setCurrentUser(null); setPendingSession(null); };
+    const onUnauthorized = () => { setMetrics(null); setCurrentUser(null); setPendingSession(null); };
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
   }, []);
 
-  const fetchGlobalMetrics = async () => {
-    try {
-      const data = await api.getDashboardMetrics();
-      setMetrics(data);
-    } catch (e) {
-      console.error('Failed to load metrics:', e);
-    }
-  };
-
   useEffect(() => {
-    if (currentUser) {
-      fetchGlobalMetrics();
-      const interval = setInterval(fetchGlobalMetrics, 30000);
-      return () => clearInterval(interval);
-    }
+    if (!currentUser || currentUser.role === 'Employee') return;
+    let active = true;
+    const update = () => {
+      if (document.hidden) return;
+      api.getDashboardMetrics().then(data => { if (active) setMetrics(data); })
+        .catch(() => { if (active) setMetrics(null); });
+    };
+    update();
+    const timer = setInterval(update, 30000);
+    return () => { active = false; clearInterval(timer); };
   }, [currentUser]);
 
   const handleLoginSuccess = (user: UserSession) => {
@@ -94,6 +90,7 @@ export function App() {
     } finally {
       setCurrentUser(null);
       setPendingSession(null);
+      setMetrics(null);
       setCurrentTab('overview');
     }
   };
@@ -110,6 +107,7 @@ export function App() {
 
   // Smart global search handler for header
   const handleGlobalSearch = (query: string) => {
+    if (currentUser?.role === 'Employee') return;
     const q = query.toLowerCase().trim();
     if (!q) return;
     if (q.includes('phish') || q.includes('mail')) {
@@ -121,6 +119,7 @@ export function App() {
     } else if (q.includes('secret') || q.includes('dlp') || q.includes('token') || q.includes('key')) {
       setCurrentTab('secrets');
     } else if (q.includes('inc') || q.includes('alert')) {
+      setSelectedIncidentId(null);
       setCurrentTab('incidents');
     } else if (q.includes('rep') || q.includes('audit')) {
       setCurrentTab('reports');
@@ -153,7 +152,7 @@ export function App() {
         {/* Modern Themed SOC Sidebar */}
         <Sidebar
           currentTab={currentTab}
-          onSelectTab={setCurrentTab}
+          onSelectTab={(tab) => { setSelectedIncidentId(null); setCurrentTab(tab); }}
           openIncidentsCount={metrics?.open_investigations ?? 0}
           userRole={currentUser.role}
           userName={currentUser.name}
@@ -176,9 +175,10 @@ export function App() {
 
           {/* Active View Content (13 Mockup Screens) */}
           <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto bg-slate-50 dark:bg-slate-950 transition-colors">
+            <React.Suspense fallback={<p role="status" className="text-sm">Loading view…</p>}>
             {/* Screen 2: Dashboard (SOC / Admin) */}
             {(currentTab === 'overview' || currentTab === 'dashboard') && (
-              <DashboardPage
+              <DashboardPage metrics={metrics}
                 onNavigateToTab={setCurrentTab}
                 onSelectIncident={handleSelectIncidentFromStream}
               />
@@ -188,10 +188,10 @@ export function App() {
             {currentTab === 'employees' && <EmployeeManagementPage />}
 
             {/* Screen 4: Monitoring Center (Web Activity, Email, Files, Sources) */}
-            {currentTab === 'monitoring_web' && <MonitoringCenterPage initialSubTab="web" />}
-            {currentTab === 'monitoring_email' && <MonitoringCenterPage initialSubTab="email" />}
-            {currentTab === 'monitoring_file' && <MonitoringCenterPage initialSubTab="files" />}
-            {currentTab === 'monitoring' && <MonitoringCenterPage initialSubTab="sources" />}
+            {currentTab === 'monitoring_web' && <MonitoringCenterPage key="web" initialSubTab="web" onSelectIncident={handleSelectIncidentFromStream} />}
+            {currentTab === 'monitoring_email' && <MonitoringCenterPage key="email" initialSubTab="email" onSelectIncident={handleSelectIncidentFromStream} />}
+            {currentTab === 'monitoring_file' && <MonitoringCenterPage key="files" initialSubTab="files" onSelectIncident={handleSelectIncidentFromStream} />}
+            {currentTab === 'monitoring' && <MonitoringCenterPage key="sources" initialSubTab="sources" onSelectIncident={handleSelectIncidentFromStream} />}
 
             {/* Screen 5: Threat Detection (Phishing Email, URL Scanner, File, Network) */}
             {currentTab === 'threats_phishing' && <ThreatDetectionPage initialSubTab="phishing" />}
@@ -262,6 +262,7 @@ export function App() {
 
             {/* System Status Diagnostic Page */}
             {currentTab === 'system' && <SystemStatusPage />}
+            </React.Suspense>
           </main>
         </div>
       </div>

@@ -135,7 +135,7 @@ def test_unreachable_server_is_reported():
 
 
 # --- ingestion ---------------------------------------------------------------------------------------------------
-def test_ingest_turns_zetaris_rows_into_correlated_alerting_events(fake, configured, clean_events, db):
+def test_ingest_turns_zetaris_rows_into_correlated_alerting_events(fake, configured, clean_events, db, monkeypatch):
     with client_for(fake) as c:
         report = zetaris_ingest.run_ingest(db, c)
     assert report["status"] == "ok" and all(s["status"] == "OK" for k, s in report["sources"].items() if k in zetaris_ingest.SOURCES)
@@ -159,6 +159,8 @@ def test_ingest_turns_zetaris_rows_into_correlated_alerting_events(fake, configu
     assert queued and all(d.delivery_status in ("QUEUED", "NOT_CONFIGURED", "SUPPRESSED_DUPLICATE") for d in queued)
 
     from app.services import soc_automation
+    # L2 opens its own client. Keep that stage on the same fake as ingestion.
+    monkeypatch.setattr("app.services.zetaris.ZetarisClient", lambda: client_for(fake))
     soc_automation.run_cycle(db)                       # L1 triages the new events, L2 correlates and investigates
     incident = db.query(Incident).filter(Incident.correlation_reason.contains(ATTACKER)).first()
     assert incident is not None and incident.l2_status == "DONE"

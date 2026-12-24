@@ -100,7 +100,7 @@ class Settings(BaseSettings):
     ZETARIS_TABLE_EMAIL: Optional[str] = None
     ZETARIS_COLUMNS: dict = {}
 
-    # External reputation integrations (keys only; clients are not implemented yet)
+    # External reputation integrations (only AbuseIPDB supports manual lookups)
     VIRUSTOTAL_API_KEY: Optional[str] = None
     PHISHTANK_API_KEY: Optional[str] = None
     ABUSEIPDB_API_KEY: Optional[str] = None

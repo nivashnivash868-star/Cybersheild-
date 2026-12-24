@@ -8,9 +8,14 @@ from app.models import MonitoringSource, SecurityEvent, AuditLog
 from app.schemas import MonitoringSourceResponse, SecurityEventResponse
 from app.config import settings
 from app.services.alert_engine import alert_engine
-from app.utils.auth import ADMIN_ROLES, require_roles
+from app.utils.auth import ADMIN_ROLES, require_roles, require_authenticated_user
 
 router = APIRouter(prefix="/monitoring", tags=["24/7 Security Monitoring Engine"])
+
+@router.get("/capabilities")
+def capabilities(user=Depends(require_authenticated_user)):
+    return {"can_simulate": settings.DEMO_MODE and user.role in ADMIN_ROLES}
+
 
 @router.get("/sources", response_model=List[MonitoringSourceResponse])
 def list_monitoring_sources(db: Session = Depends(get_db)):

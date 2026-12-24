@@ -1,12 +1,17 @@
 from datetime import datetime, timedelta, timezone
 from typing import Optional, List
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from app.database import get_db, get_db_status
 from app.models import SecurityEvent, Incident, ThreatAnalysis, SecretFinding, Employee, AuditLog, IngestState
 from app.schemas import DashboardMetrics, ThreatSeverityDistribution, ActivityDataPoint, SecurityEventResponse, CategoryCount
+from fastapi.responses import StreamingResponse
 from app.config import settings
+from app.services import analytics, monitor
+from app.services.analytics import count_if
+from app.utils.auth import require_authenticated_user
+from app.utils.ratelimit import limiter
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard Analytics"])
 
@@ -30,20 +35,21 @@ def _naive_now() -> datetime:
 def get_dashboard_metrics(db: Session = Depends(get_db)):
     now = _naive_now()
     day_ago, two_days_ago = now - timedelta(hours=24), now - timedelta(hours=48)
-    total_events = db.query(SecurityEvent).count()
-    threats = db.query(SecurityEvent).filter(SecurityEvent.risk_score >= 35).count()
-    critical_inc = db.query(Incident).filter(Incident.severity == "Critical").count()
-    high_inc = db.query(Incident).filter(Incident.severity == "High").count()
-    phishing_scans = db.query(ThreatAnalysis).filter(ThreatAnalysis.analysis_type.in_(["url", "email", "sms"])).count()
-    network_anomalies = db.query(SecurityEvent).filter(_like_any(SecurityEvent.threat_category, NETWORK_LIKE)).count()
-    open_investigations = db.query(Incident).filter(Incident.status.in_(["New", "Investigating"])).count()
+    e, inc, a = SecurityEvent, Incident, ThreatAnalysis
+    (total_events, threats, network_anomalies, last_24, prev_24, critical_24, simulated) = db.query(
+        func.count(e.id), count_if(e.risk_score >= 35), count_if(_like_any(e.threat_category, NETWORK_LIKE)),
+        count_if(e.timestamp.between(day_ago, now)),
+        count_if((e.timestamp >= two_days_ago) & (e.timestamp < day_ago)),
+        count_if(e.timestamp.between(day_ago, now) & (e.severity == "Critical")),
+        count_if(e.is_simulated.is_(True))).one()
+    critical_inc, high_inc, open_investigations = db.query(
+        count_if(inc.severity == "Critical"), count_if(inc.severity == "High"),
+        count_if(inc.status.in_(["New", "Investigating", "Contained"]))).one()
+    phishing_scans, suspicious_urls = db.query(
+        count_if(a.analysis_type.in_(["url", "email", "sms"])),
+        count_if((a.analysis_type == "url") & (a.risk_score >= 35))).one()
     secret_leaks = db.query(SecretFinding).filter(SecretFinding.status.in_(["NEW", "CONTAINED"])).count()
-    active_employees = db.query(Employee).filter(Employee.is_active == True).count()  # noqa: E712
-    suspicious_urls = db.query(ThreatAnalysis).filter(
-        ThreatAnalysis.analysis_type == "url", ThreatAnalysis.risk_score >= 35).count()
-    last_24 = db.query(SecurityEvent).filter(SecurityEvent.timestamp >= day_ago).count()
-    prev_24 = db.query(SecurityEvent).filter(SecurityEvent.timestamp >= two_days_ago, SecurityEvent.timestamp < day_ago).count()
-    critical_24 = db.query(SecurityEvent).filter(SecurityEvent.timestamp >= day_ago, SecurityEvent.severity == "Critical").count()
+    active_employees = db.query(Employee).filter(Employee.is_active.is_(True)).count()
 
     return DashboardMetrics(
         total_events_analyzed=total_events,
@@ -57,15 +63,15 @@ def get_dashboard_metrics(db: Session = Depends(get_db)):
         open_investigations=open_investigations,
         system_status="Operational",
         db_mode=get_db_status()["provider"],
-        # No reputation client exists: a configured key must never read as a live connection.
-        reputation_service_status="Not connected: no external reputation lookups are made",
+        reputation_service_status=("AbuseIPDB configured for manual checks" if settings.ABUSEIPDB_API_KEY
+                                   else "AbuseIPDB not configured"),
         ml_models_active=True,
         events_last_24h=last_24,
         events_prev_24h=prev_24,
         critical_events_last_24h=critical_24,
         suspicious_urls_total=suspicious_urls,
         zetaris_connected_sources=db.query(IngestState).filter(IngestState.last_status == "OK").count(),
-        simulated_events_total=db.query(SecurityEvent).filter(SecurityEvent.is_simulated.is_(True)).count(),
+        simulated_events_total=simulated,
     )
 
 
@@ -103,20 +109,40 @@ def get_category_distribution(limit: int = Query(6, ge=1, le=12), db: Session = 
 def get_activity_timeline(db: Session = Depends(get_db)):
     """Seven 4-hour buckets ending now. Counts are exactly what is in the database: empty periods read zero."""
     now = _naive_now()
-    points = []
-    for i in range(6, -1, -1):
-        end = now - timedelta(hours=i * 4)
-        start = end - timedelta(hours=4)
-        in_bucket = (SecurityEvent.timestamp > start) & (SecurityEvent.timestamp <= end)
-        points.append(ActivityDataPoint(
-            time_label=end.strftime("%b %d %H:%M"),
-            bucket_end=end.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            total_events=db.query(SecurityEvent).filter(in_bucket).count(),
-            threats=db.query(SecurityEvent).filter(in_bucket, SecurityEvent.risk_score >= 50).count(),
-            phishing=db.query(SecurityEvent).filter(in_bucket, _like_any(SecurityEvent.threat_category, PHISHING_LIKE)).count(),
-            network=db.query(SecurityEvent).filter(in_bucket, _like_any(SecurityEvent.threat_category, NETWORK_LIKE)).count(),
-        ))
-    return points
+    rows = analytics.buckets(db, now, timedelta(hours=4), 7,
+                             count_if(SecurityEvent.risk_score >= 50),
+                             count_if(_like_any(SecurityEvent.threat_category, PHISHING_LIKE)),
+                             count_if(_like_any(SecurityEvent.threat_category, NETWORK_LIKE)))
+    return [ActivityDataPoint(time_label=end.strftime("%b %d %H:%M"), bucket_end=end.isoformat() + "Z",
+                              total_events=total, threats=threats, phishing=phishing, network=network)
+            for end, total, threats, phishing, network in rows]
+
+
+@router.get("/analytics")
+def analytics_report(days: int = 1, include_simulated: bool = True, db: Session = Depends(get_db),
+                     user=Depends(require_authenticated_user)):
+    if days not in (1, 7, 30, 90):
+        raise HTTPException(422, "Choose a 1, 7, 30 or 90 day window.")
+    if not limiter.hit(f"analytics:{user.id}", 40, 60):
+        raise HTTPException(429, "Please wait before refreshing analytics.")
+    return analytics.summary(db, days, include_simulated)
+
+
+@router.get("/queue")
+def queue(db: Session = Depends(get_db), user=Depends(require_authenticated_user)):
+    if not limiter.hit(f"queue:{user.id}", 90, 60):
+        raise HTTPException(429, "Please wait before refreshing the queue.")
+    return analytics.queue_snapshot(db)
+
+
+@router.get("/stream")
+def stream(request: Request, db: Session = Depends(get_db), user=Depends(require_authenticated_user)):
+    if not limiter.hit(f"stream:{user.id}", 12, 60):
+        raise HTTPException(429, "Too many stream connections.")
+    db.close()
+    return StreamingResponse(monitor.changes(request), media_type="text/event-stream",
+                             headers={"X-Accel-Buffering": "no"})
+
 
 @router.get("/recent-events", response_model=List[SecurityEventResponse])
 def get_recent_events(

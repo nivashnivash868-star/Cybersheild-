@@ -186,8 +186,8 @@ class NotificationDeliveryResponse(BaseModel):
 class PhishingAnalysisRequest(BaseModel):
     submission_type: str = Field(..., description="url, email, or sms")
     content: str = Field(..., min_length=1, max_length=50000, description="URL or message text")
-    email_subject: Optional[str] = Field(None, description="Optional email subject line")
-    sender_info: Optional[str] = Field(None, description="Sender email address or phone number")
+    email_subject: Optional[str] = Field(None, max_length=998, description="Optional email subject line")
+    sender_info: Optional[str] = Field(None, max_length=128, description="Sender email address or phone number")
     reporting_employee_email: Optional[str] = None
 
 class IndicatorDetail(BaseModel):

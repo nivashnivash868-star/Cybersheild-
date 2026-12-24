@@ -162,7 +162,9 @@ if frontend_dist.exists() and (frontend_dist / "index.html").exists():
         if full_path.startswith("api") or full_path in ("docs", "redoc", "openapi.json"):
             return JSONResponse(status_code=404, content={"detail": f"Route '/{full_path}' not found"})
 
-        file_path = frontend_dist / full_path
+        file_path = (frontend_dist / full_path).resolve()
+        if not file_path.is_relative_to(frontend_dist.resolve()):
+            return JSONResponse(status_code=404, content={"detail": "File not found"})
         if file_path.is_file():
             return FileResponse(file_path)
         return FileResponse(frontend_dist / "index.html")

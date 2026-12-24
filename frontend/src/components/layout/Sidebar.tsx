@@ -62,8 +62,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const isEmployee = userRole === 'Employee';
   const staff = !isEmployee;
   const isAdmin = userRole === 'Super Admin' || userRole === 'Security Administrator';
-  const [monitoringExpanded, setMonitoringExpanded] = useState(true);
-  const [threatsExpanded, setThreatsExpanded] = useState(true);
+  const [monitoringExpanded, setMonitoringExpanded] = useState(false);
+  const [threatsExpanded, setThreatsExpanded] = useState(false);
 
   const isTabActive = (tab: NavTab) => {
     if (currentTab === tab) return true;
@@ -106,7 +106,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <h2 className="text-sm font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-1.5">
                 CYBERSHIELD <span className="text-sky-600 dark:text-sky-400">AI</span>
               </h2>
-              <p className="text-[10px] text-slate-400 dark:text-slate-400 font-medium">Enterprise SOC & 24/7 Monitoring</p>
+              <p className="text-[10px] text-slate-400 dark:text-slate-400 font-medium">Security operations</p>
             </div>
           </div>
 

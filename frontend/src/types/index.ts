@@ -415,6 +415,7 @@ export interface Assignable {
 }
 
 export interface EventDetail {
+  reputation_disabled_reason: string | null;
   event: SecurityEvent;
   related_events: SecurityEvent[];
   timeline: { time: string; event_id: string; category: string; severity: Severity; source: string; this: boolean }[];
@@ -455,9 +456,8 @@ export interface MonitoringSource {
   source_id: string;
   name: string;
   source_type: string;
-  description: string;
-  status: 'ONLINE' | 'DEGRADED' | 'OFFLINE';
-  event_count: number;
+  status: string;
+  events_ingested_count: number;
   last_heartbeat: string;
   is_simulated: boolean;
   config_meta?: Record<string, any>;
@@ -541,3 +541,36 @@ export interface URLInspectionResult {
   soc_alert_generated: boolean;
 }
 
+
+export interface QueueSnapshot {
+  as_of: string;
+  recent: Pick<SecurityEvent, 'event_id' | 'timestamp' | 'event_source' | 'threat_category' | 'source_ip' |
+    'risk_score' | 'severity' | 'is_simulated' | 'is_acknowledged' | 'incident_id'>[];
+  priority: QueueSnapshot['recent'];
+  pending: number;
+  simulated_pending: number;
+  open: number;
+  unassigned: number;
+  simulated_open: number;
+}
+
+export interface Analytics {
+  days: number;
+  from_utc: string;
+  to_utc: string;
+  include_simulated: boolean;
+  trend: { end: string; events: number; flagged: number; simulated: number }[];
+  categories: CategoryCount[];
+  severity: Record<string, number>;
+  incidents: Record<string, number>;
+  simulated_incidents: number;
+}
+
+export interface IpReputation {
+  provider: string;
+  ip: string;
+  score: number;
+  reports: number;
+  checked_at: string;
+  cached: boolean;
+}

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Mail, Globe, MessageSquare, AlertTriangle, ShieldCheck,
-  Send, Sparkles, CheckCircle2, Copy, Check, Info, ShieldAlert
+  Mail, Globe, MessageSquare, ShieldCheck,
+  Send, Sparkles, CheckCircle2, Copy, Check, Info
 } from 'lucide-react';
 import { api } from '../api/client';
 import { PhishingAnalysisResult } from '../types';
@@ -25,16 +25,11 @@ export const PhishingPage: React.FC<PhishingPageProps> = ({ initialSubmissionTyp
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    if (initialSubmissionType) {
-      setSubmissionType(initialSubmissionType);
-    }
-  }, [initialSubmissionType]);
-
-  useEffect(() => {
     api.getPhishingSamples().then(setSamples).catch(console.error);
   }, []);
 
   const handleSelectSample = (sample: any) => {
+    setResult(null);
     setSubmissionType(sample.submission_type);
     setContent(sample.content);
     setEmailSubject(sample.email_subject || '');
@@ -49,13 +44,14 @@ export const PhishingPage: React.FC<PhishingPageProps> = ({ initialSubmissionTyp
       return;
     }
     setLoading(true);
+    setResult(null);
     setError(null);
     try {
       const res = await api.analyzePhishing({
         submission_type: submissionType,
         content: content.trim(),
-        email_subject: emailSubject.trim() || undefined,
-        sender_info: senderInfo.trim() || undefined,
+        email_subject: submissionType === 'email' ? emailSubject.trim() || undefined : undefined,
+        sender_info: submissionType !== 'url' ? senderInfo.trim() || undefined : undefined,
       });
       setResult(res);
     } catch (err: any) {
@@ -73,12 +69,12 @@ export const PhishingPage: React.FC<PhishingPageProps> = ({ initialSubmissionTyp
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 text-slate-900 [color-scheme:light]">
       {/* Page Header */}
       <div className="pb-2 border-b border-slate-200">
-        <h1 className="text-xl font-bold tracking-tight text-slate-900">Phishing & Scam Detection Engine</h1>
-        <p className="text-xs text-slate-500">
-          Static URL feature vectorization, SSRF protection filters, and Scikit-Learn TF-IDF NLP classification
+        <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">Phishing analysis</h1>
+        <p className="text-xs text-slate-500 dark:text-slate-300">
+          Inspect a URL, email or text message and review the signals behind its score.
         </p>
       </div>
 
@@ -87,16 +83,16 @@ export const PhishingPage: React.FC<PhishingPageProps> = ({ initialSubmissionTyp
         <div className="flex items-center gap-2 mb-2">
           <Sparkles className="w-4 h-4 text-sky-700" />
           <h3 className="text-xs font-semibold text-sky-900 uppercase tracking-wider">
-            Quick-Load Synthetic SOC Scenarios
+            Simulated examples
           </h3>
         </div>
         <p className="text-xs text-sky-800 mb-3">
-          Select pre-engineered attack vectors to test detection models and explainability engines instantly:
+          Choose an example to fill the form. Flagged examples appear as simulated alerts.
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
           {samples.map((s) => (
             <button
-              key={s.id}
+              key={s.id} disabled={loading}
               onClick={() => handleSelectSample(s)}
               className="text-left p-2.5 rounded-md bg-white border border-sky-200 hover:border-sky-400 hover:shadow-xs transition text-xs"
             >
@@ -131,7 +127,7 @@ export const PhishingPage: React.FC<PhishingPageProps> = ({ initialSubmissionTyp
           <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-lg text-xs font-medium">
             <button
               type="button"
-              onClick={() => setSubmissionType('url')}
+              disabled={loading} onClick={() => { setResult(null); setSubmissionType('url'); }}
               className={`py-1.5 rounded flex items-center justify-center gap-1.5 transition ${
                 submissionType === 'url' ? 'bg-white text-slate-900 shadow-xs font-semibold' : 'text-slate-600 hover:text-slate-900'
               }`}
@@ -141,7 +137,7 @@ export const PhishingPage: React.FC<PhishingPageProps> = ({ initialSubmissionTyp
             </button>
             <button
               type="button"
-              onClick={() => setSubmissionType('email')}
+              disabled={loading} onClick={() => { setResult(null); setSubmissionType('email'); }}
               className={`py-1.5 rounded flex items-center justify-center gap-1.5 transition ${
                 submissionType === 'email' ? 'bg-white text-slate-900 shadow-xs font-semibold' : 'text-slate-600 hover:text-slate-900'
               }`}
@@ -151,7 +147,7 @@ export const PhishingPage: React.FC<PhishingPageProps> = ({ initialSubmissionTyp
             </button>
             <button
               type="button"
-              onClick={() => setSubmissionType('sms')}
+              disabled={loading} onClick={() => { setResult(null); setSubmissionType('sms'); }}
               className={`py-1.5 rounded flex items-center justify-center gap-1.5 transition ${
                 submissionType === 'sms' ? 'bg-white text-slate-900 shadow-xs font-semibold' : 'text-slate-600 hover:text-slate-900'
               }`}
@@ -170,7 +166,7 @@ export const PhishingPage: React.FC<PhishingPageProps> = ({ initialSubmissionTyp
                   </label>
                   <input
                     type="text"
-                    value={emailSubject}
+                    maxLength={998} value={emailSubject}
                     onChange={(e) => setEmailSubject(e.target.value)}
                     placeholder="e.g. URGENT: Action required on your account"
                     className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
@@ -182,7 +178,7 @@ export const PhishingPage: React.FC<PhishingPageProps> = ({ initialSubmissionTyp
                   </label>
                   <input
                     type="text"
-                    value={senderInfo}
+                    maxLength={128} value={senderInfo}
                     onChange={(e) => setSenderInfo(e.target.value)}
                     placeholder="e.g. security-team@microsoft-verify.xyz"
                     className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
@@ -198,7 +194,7 @@ export const PhishingPage: React.FC<PhishingPageProps> = ({ initialSubmissionTyp
                 </label>
                 <input
                   type="text"
-                  value={senderInfo}
+                  maxLength={128} value={senderInfo}
                   onChange={(e) => setSenderInfo(e.target.value)}
                   placeholder="e.g. +1 (888) 555-0199 or 38491"
                   className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
@@ -213,7 +209,7 @@ export const PhishingPage: React.FC<PhishingPageProps> = ({ initialSubmissionTyp
               {submissionType === 'url' ? (
                 <input
                   type="text"
-                  value={content}
+                  maxLength={50000} value={content}
                   onChange={(e) => setContent(e.target.value)}
                   placeholder="http://login-microsoft365-verify.xyz/auth..."
                   className="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500"
@@ -221,7 +217,7 @@ export const PhishingPage: React.FC<PhishingPageProps> = ({ initialSubmissionTyp
               ) : (
                 <textarea
                   rows={6}
-                  value={content}
+                  maxLength={50000} value={content}
                   onChange={(e) => setContent(e.target.value)}
                   placeholder="Paste raw email or SMS body text here for NLP classification..."
                   className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:ring-1 focus:ring-sky-500 font-mono"
@@ -233,7 +229,7 @@ export const PhishingPage: React.FC<PhishingPageProps> = ({ initialSubmissionTyp
             <div className="p-2.5 rounded bg-slate-50 border border-slate-200 text-[11px] text-slate-600 flex items-start gap-2">
               <ShieldCheck className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" />
               <span>
-                <strong>SSRF Protection Enforced:</strong> Private IP ranges (RFC 1918), loopback, link-local, and cloud metadata queries are blocked from outbound resolution. Content is inspected statically without execution.
+                URLs are checked without opening the page. The platform stores analysis results. Remove any passwords, access tokens or personal details before submitting.
               </span>
             </div>
 
@@ -249,11 +245,11 @@ export const PhishingPage: React.FC<PhishingPageProps> = ({ initialSubmissionTyp
               className="w-full py-2.5 rounded-lg bg-sky-600 text-white font-medium text-xs hover:bg-sky-700 transition flex items-center justify-center gap-2 shadow-xs disabled:opacity-50"
             >
               {loading ? (
-                <span>Analyzing Features & Scoring Models...</span>
+                <span>Analyzing…</span>
               ) : (
                 <>
                   <Send className="w-3.5 h-3.5" />
-                  <span>Execute Heuristic & NLP Analysis</span>
+                  <span>Analyze submission</span>
                 </>
               )}
             </button>
@@ -291,8 +287,8 @@ export const PhishingPage: React.FC<PhishingPageProps> = ({ initialSubmissionTyp
               {/* Score Meter */}
               <div>
                 <div className="flex items-center justify-between text-xs mb-1">
-                  <span className="font-semibold text-slate-700">Calibrated Risk Index</span>
-                  <span className="font-mono text-slate-500">{result.risk_score}% Severity</span>
+                  <span className="font-semibold text-slate-700">Risk score</span>
+                  <span className="font-mono text-slate-500">{result.risk_score} / 100</span>
                 </div>
                 <div className="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden">
                   <div

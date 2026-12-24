@@ -58,6 +58,8 @@ def test_planted_attack_is_found_without_drowning_in_false_positives(db, monkeyp
     net_from_attacker = [e for e in events if e.event_source == "Zetaris / network flows" and e.source_ip == gen.ATTACKER]
     assert net_from_attacker, "the port scan was not detected"
     from app.services import soc_automation
+    # L2 opens its own client. Keep that stage on the same fake as ingestion.
+    monkeypatch.setattr("app.services.zetaris.ZetarisClient", lambda: client_for(fake))
     soc_automation.run_cycle(db)
     victim_incident = db.query(Incident).filter(Incident.correlation_reason.contains(gen.ATTACKER)).first()
     assert victim_incident is not None and victim_incident.l2_verdict == "TRUE_POSITIVE", "L2 should call the planted attack a true positive"

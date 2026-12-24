@@ -54,18 +54,22 @@ def get_full_system_status(db: Session = Depends(get_db), _: User = Depends(requ
             "status": ("Configured; see /zetaris/status for a live connection check" if settings.zetaris_configured
                        else "Not configured: no external data sources are being read"),
         },
+        "abuseipdb": {
+            "configured": bool(settings.ABUSEIPDB_API_KEY),
+            "status": "On-demand IP checks configured" if settings.ABUSEIPDB_API_KEY else "Disabled",
+        },
         "virustotal_reputation": {
             "configured": bool(settings.VIRUSTOTAL_API_KEY),
-            "status": "Key present, but no client is implemented: no lookups are made",
+            "status": "No client implemented. No lookups are made.",
         },
         "phishtank_feed": {
             "configured": bool(settings.PHISHTANK_API_KEY),
-            "status": "Key present, but no client is implemented: no lookups are made",
+            "status": "No client implemented. No lookups are made.",
         },
     }
     ml_engine = {
         "status": "Baseline models",
-        "phishing_text_classifier": "TF-IDF + LogisticRegression trained on a small hand-written sample; not evaluated",
+        "phishing_text_classifier": "Word and character TF-IDF with logistic regression. Synthetic regression tests only.",
         "network_anomaly_detector": "IsolationForest on a small fixed sample plus thresholds; not evaluated",
         "file_scanner": "Static heuristics, Shannon entropy and a small signature list",
     }

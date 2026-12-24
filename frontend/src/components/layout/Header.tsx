@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
-  ShieldCheck, Search, Bell, Sun, Moon, LogOut, ChevronDown,
-  Menu, User, CheckCircle2, ShieldAlert
+  Search, Bell, Sun, Moon, LogOut, ChevronDown,
+  Menu, User, ShieldAlert
 } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import { UserSession } from '../../types';
@@ -55,32 +55,29 @@ export const Header: React.FC<HeaderProps> = ({
         </button>
 
         {/* Global SOC Search Bar */}
-        <form onSubmit={handleSearchSubmit} className="relative w-full max-w-md hidden sm:block">
+        {currentUser?.role !== 'Employee' && <form onSubmit={handleSearchSubmit} className="relative w-full max-w-md hidden sm:block">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
           <input
             type="text"
-            placeholder="Search employees, threats, URLs, incidents..."
+            placeholder="Jump to incidents, reports, URLs or employees…"
             value={searchVal}
             onChange={(e) => {
               setSearchVal(e.target.value);
-              if (onSearch) onSearch(e.target.value);
+
             }}
             className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500 transition-colors"
           />
-        </form>
+        </form>}
       </div>
 
       {/* Right Controls: System Status Badge, Theme Switcher, Notifications, User Profile */}
       <div className="flex items-center gap-2 sm:gap-3">
-        {/* System Active Badge */}
-        <div className="hidden lg:flex items-center gap-2 text-xs bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60 px-2.5 py-1 rounded-full font-medium">
-          <span className="relative flex h-2 w-2">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-          </span>
-          <span className="text-[11px] font-semibold tracking-tight">System Active</span>
-          <span className="text-[10px] opacity-75 hidden xl:inline">• 24/7 Monitoring</span>
-        </div>
+        {currentUser?.role !== 'Employee' && (
+          <button className="hidden lg:flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300"
+            onClick={() => onSearch?.('incidents')}>
+            <ShieldAlert className="w-4 h-4" /> Incident queue
+          </button>
+        )}
 
         {/* Light / Dark Mode Toggle */}
         <button
@@ -97,10 +94,11 @@ export const Header: React.FC<HeaderProps> = ({
         </button>
 
         {/* Notifications Bell */}
-        <div className="relative">
+        {currentUser?.role !== 'Employee' && <div className="relative">
           <button
             className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition relative"
-            title="Active Incidents & Alerts"
+            onClick={() => onSearch?.('notifications')}
+            title="Notifications"
             aria-label="Notifications"
           >
             <Bell className="w-4 h-4" />
@@ -108,7 +106,7 @@ export const Header: React.FC<HeaderProps> = ({
               <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full ring-2 ring-white dark:ring-slate-900 animate-pulse"></span>
             )}
           </button>
-        </div>
+        </div>}
 
         {/* User Profile & Role Dropdown */}
         <div className="relative">

@@ -5,6 +5,8 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from app.database import get_db
+from app.utils.auth import require_authenticated_user
+from app.utils.ratelimit import limiter
 from app.models import ThreatAnalysis, SecurityEvent, AuditLog
 from app.schemas import PhishingAnalysisRequest, PhishingAnalysisResponse
 from app.services.phishing_engine import phishing_detector
@@ -12,7 +14,10 @@ from app.services.phishing_engine import phishing_detector
 router = APIRouter(prefix="/phishing", tags=["Phishing & Scam Detection"])
 
 @router.post("/analyze", response_model=PhishingAnalysisResponse)
-def analyze_phishing_submission(request: PhishingAnalysisRequest, db: Session = Depends(get_db)):
+def analyze_phishing_submission(request: PhishingAnalysisRequest, db: Session = Depends(get_db),
+                                user=Depends(require_authenticated_user)):
+    if not limiter.hit(f"phishing:{user.id}", 30, 60):
+        raise HTTPException(429, "Please wait before submitting more messages.")
     sub_type = request.submission_type.lower()
     
     if sub_type == "url":
@@ -45,7 +50,9 @@ def analyze_phishing_submission(request: PhishingAnalysisRequest, db: Session = 
 
     # If evaluated as Medium, High, or Critical, generate SecurityEvent in SOC stream
     if result.risk_score >= 35:
+        simulated = any(request.content.strip() == s["content"] for s in get_phishing_sample_scenarios())
         event_obj = SecurityEvent(
+            is_simulated=simulated,
             event_id=f"SEC-PHISH-{uuid.uuid4().hex[:12].upper()}",
             timestamp=datetime.now(timezone.utc),
             event_source=f"User Submission / {sub_type.upper()} Analyzer",
@@ -66,10 +73,10 @@ def analyze_phishing_submission(request: PhishingAnalysisRequest, db: Session = 
     # Log action in audit trail
     audit = AuditLog(
         action="PHISHING_ANALYSIS_RUN",
-        actor="SOC Analyst / Portal User",
+        actor=user.email,
         resource_type="ThreatAnalysis",
         resource_id=result.analysis_id,
-        details=f"Analyzed {sub_type} target '{result.target[:40]}'. Score: {result.risk_score}/100 ({result.risk_category})."
+        details=f"Analyzed {sub_type} submission. Score: {result.risk_score}/100 ({result.risk_category})."
     )
     db.add(audit)
     db.commit()

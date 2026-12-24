@@ -25,8 +25,10 @@ implemented and tested.
 | **Blocking** | Real as authenticated pull feeds (IP, domain, URL) for firewalls and DNS sinkholes, with approval and expiry. Enforcement happens when your firewall pulls the feed. |
 | **Alerts** | Real email (SMTP) and SMS (Twilio) through a queue with retries. Status says `SENT` only when the provider accepted the message. |
 | **Audit** | Real. Append-only HMAC hash chain; administrators can verify it. |
-| **Phishing, file and network detectors** | Baseline heuristics and small models trained on a handful of samples. They are not evaluated and will produce false positives. |
-| **Threat intelligence** | Not built. Reputation API keys are accepted, but no lookups are made. |
+| **Detection** | Message analysis combines word and character TF-IDF, logistic regression and contextual rules. File and network detectors remain baseline tools. [Evaluation and limitations](docs/operations-upgrade.md#message-detection). |
+| **Threat intelligence** | Optional manual AbuseIPDB checks for public source IPs on eligible events. No automatic submission or blocking. VirusTotal and PhishTank remain unimplemented. |
+| **Monitoring** | The overview and monitoring center use stored events. A server-sent event stream signals changes, with polling as a fallback. |
+| **Reports and incidents** | Time-windowed event and incident aggregates, simulation filtering, CSV and print output. Incident filters run before pagination. [Operator guide](docs/operations-upgrade.md). |
 | **Identity-provider and EDR actions** | Not integrated. Disabling an account affects CyberShield only; host isolation is approved here and carried out by a person. |
 | **SSO (OIDC)** | Not built. |
 
@@ -102,8 +104,8 @@ background worker: alert queue, Zetaris ingest, L1/L2, blocklist expiry
 
 ## Verification status
 
-- The backend test suite passes, and the image builds and runs its tests on Python 3.13.
-- The application has been run against PostgreSQL and a mail catcher in Docker, and each role's UI has been exercised.
+- The SOC upgrade was tested locally with Python 3.12, SQLite, the production frontend build and Chromium. The Docker image and production data connections were outside this verification run.
+- The IP reputation client was tested with mocked HTTP responses. A server-side API key is required for live checks.
 - The Zetaris integration has been tested against a fake that follows Zetaris's published API and runs its SQL on
   SQLite. Dialect differences, timestamp formats and page numbering still need confirming against a live instance.
 - The scoring thresholds in levels 1 and 2 are heuristics. They have not been validated on real incident data.

@@ -125,6 +125,8 @@ def integrations(db: Session = Depends(get_db), _: User = Depends(require_roles(
         {"name": "Zetaris data sources", "configured": settings.zetaris_configured,
          "detail": settings.ZETARIS_BASE_URL if settings.zetaris_configured else "ZETARIS_ORG_ID / ZETARIS_API_KEY are not set",
          "synthetic": settings.ZETARIS_DATA_IS_SYNTHETIC},
+        {"name": "AbuseIPDB", "configured": bool(settings.ABUSEIPDB_API_KEY),
+         "detail": "Manual source IP checks only" if settings.ABUSEIPDB_API_KEY else "ABUSEIPDB_API_KEY is not set"},
         {"name": "Firewall / DNS blocklist feeds", "configured": db.query(FeedToken).filter(FeedToken.revoked_at.is_(None)).count() > 0,
          "detail": "Credentials are managed on the Blocklist page"},
         {"name": "Identity provider (disable accounts)", "configured": False, "detail": "Not integrated: account disabling is done in CyberShield only"},
