@@ -13,6 +13,7 @@ interface HeaderProps {
   onToggleSidebar?: () => void;
   onSearch?: (query: string) => void;
   onOpenProfileSettings?: () => void;
+  onOpenNotifications?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -22,6 +23,7 @@ export const Header: React.FC<HeaderProps> = ({
   onToggleSidebar,
   onSearch,
   onOpenProfileSettings,
+  onOpenNotifications,
 }) => {
   const { theme, toggleTheme } = useTheme();
   const [showProfileMenu, setShowProfileMenu] = useState(false);
@@ -78,8 +80,8 @@ export const Header: React.FC<HeaderProps> = ({
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
             <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
           </span>
-          <span className="text-[11px] font-semibold tracking-tight">System Active</span>
-          <span className="text-[10px] opacity-75 hidden xl:inline">• 24/7 Monitoring</span>
+          <span className="text-[11px] font-semibold tracking-tight">Signed in</span>
+          <span className="text-[10px] opacity-75 hidden xl:inline">• Secure session</span>
         </div>
 
         {/* Light / Dark Mode Toggle */}
@@ -100,6 +102,7 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="relative">
           <button
             className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition relative"
+            onClick={onOpenNotifications}
             title="Active Incidents & Alerts"
             aria-label="Notifications"
           >

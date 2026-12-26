@@ -77,7 +77,7 @@ const toState = (res: any): SessionState => ({
 
 export const api = {
   // Authentication & RBAC
-  login: async (credentials: { email: string; password: string }): Promise<SessionState> =>
+  login: async (credentials: { email: string; password: string; owner_portal?: boolean }): Promise<SessionState> =>
     toState(await request<any>('/auth/login', { method: 'POST', body: JSON.stringify(credentials) })),
   getMe: async (): Promise<SessionState> => toState(await request<any>('/auth/me')),
   mfaSetup: () => request<{ secret: string; otpauth_uri: string }>('/auth/mfa/setup', { method: 'POST' }),
@@ -228,6 +228,15 @@ export const api = {
 
   // Administration
   getUsers: () => request<AdminUser[]>('/users'),
+  getInvites: () => request<{configured: boolean; invitations: Record<string, {status: string; error: string | null; accepted_at: string | null}>}>('/users/invites'),
+  deleteUser: (id: number) => request<{status: string}>(`/users/${id}`, {method: 'DELETE'}),
+  setTemporaryPassword: (id: number, temporary_password: string) => request<{status: string}>(`/users/${id}/reset-password`, {method: 'POST', body: JSON.stringify({temporary_password})}),
+  phoneLookup: (payload: {number: string; incident_id: string}) => request<{numbering_country: string; calling_code: string; region_code: string | null; original_carrier: string; number_type: string; total_observations: number; observations: Record<string, number>; source: string; limitation: string}>('/phone-intelligence/lookup', {method: 'POST', body: JSON.stringify(payload)}),
+  phoneReport: (payload: {number: string; incident_id: string; category: string}) => request<{status: string}>('/phone-intelligence/report', {method: 'POST', body: JSON.stringify(payload)}),
+  reportSummary: (days: number) => request<{days: number; generated_at: string; total: number; incident_count: number; severity: {name:string;count:number}[]; categories: {name:string;count:number}[]; sources: {name:string;count:number}[]; daily: {date:string;count:number}[]; incident_status: {name:string;count:number}[]}>(`/reports/summary?days=${days}`),
+  deleteEmployee: (id: string) => request<{status:string}>(`/employees/${encodeURIComponent(id)}`, {method:"DELETE"}),
+  getMyNotifications: () => request<NotificationDelivery[]>('/employees/me/notifications'),
+  getMyEvents: () => request<SecurityEvent[]>('/employees/me/events'),
   createUser: (payload: { email: string; full_name: string; role: string; department?: string; temporary_password?: string; send_invite?: boolean }) =>
     request<AdminUser>('/users', { method: 'POST', body: JSON.stringify(payload) }),
   resendInvite: (id: number) => request<{ status: string }>(`/users/${id}/resend-invite`, { method: 'POST' }),
@@ -347,12 +356,15 @@ export const api = {
   getForensics: (id: string) => request<ForensicInvestigation>(`/forensics/${id}`),
 
   // Events Stream & Acknowledgment
-  getEvents: (params?: { severity?: string; source?: string; search?: string; limit?: number }) => {
+  getEvents: (params?: { severity?: string; source?: string; search?: string; limit?: number; days?: number; actual_only?: boolean; surface?: string }) => {
     const query = new URLSearchParams();
     if (params?.severity && params.severity !== 'All') query.set('severity', params.severity);
     if (params?.source && params.source !== 'All') query.set('source', params.source);
     if (params?.search) query.set('search', params.search);
     if (params?.limit) query.set('limit', String(params.limit));
+    if (params?.days) query.set('days', String(params.days));
+    if (params?.actual_only) query.set('actual_only', 'true');
+    if (params?.surface) query.set('surface', params.surface);
     return request<SecurityEvent[]>(`/events?${query.toString()}`);
   },
   acknowledgeEvent: (eventId: string, acknowledgedBy: string) =>

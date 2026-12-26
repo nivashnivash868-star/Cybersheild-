@@ -9,11 +9,14 @@ logger = logging.getLogger("cybershield.bootstrap")
 
 
 def bootstrap_admin(db: Session) -> None:
-    if db.query(User).count() > 0:
+    owner = db.query(User).filter(User.email == settings.OWNER_EMAIL).first()
+    if owner:
+        if owner.role != "Super Admin":
+            logger.error("Owner email belongs to a non-owner account. Resolve this with your database administrator.")
         return
-    email, password = settings.BOOTSTRAP_ADMIN_EMAIL, settings.BOOTSTRAP_ADMIN_PASSWORD
+    email, password = settings.OWNER_EMAIL, settings.BOOTSTRAP_ADMIN_PASSWORD
     if not email or not password:
-        logger.warning("No users exist and BOOTSTRAP_ADMIN_EMAIL / BOOTSTRAP_ADMIN_PASSWORD are not set: nobody can log in.")
+        logger.warning("Owner account is missing and BOOTSTRAP_ADMIN_PASSWORD is not set.")
         return
     validate_password_strength(password, email)
     user = User(

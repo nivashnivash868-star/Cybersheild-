@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     MFA_ISSUER: str = "CYBERSHIELD AI"
 
     # First administrator, created only when the users table is empty.
+    OWNER_EMAIL: str = "nivashnivash868@gmail.com"
     BOOTSTRAP_ADMIN_EMAIL: Optional[str] = None
     BOOTSTRAP_ADMIN_PASSWORD: Optional[str] = None
     BOOTSTRAP_ADMIN_NAME: str = "Security Administrator"
@@ -138,6 +139,13 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate(self):
+        self.OWNER_EMAIL = self.OWNER_EMAIL.strip().lower()
+        if "@" not in self.OWNER_EMAIL:
+            raise ValueError("OWNER_EMAIL must be a valid owner email.")
+        if self.BOOTSTRAP_ADMIN_EMAIL and self.BOOTSTRAP_ADMIN_EMAIL.strip().lower() != self.OWNER_EMAIL:
+            raise ValueError("BOOTSTRAP_ADMIN_EMAIL must match OWNER_EMAIL.")
+        if not self.is_development and self.SMTP_HOST and self.SMTP_SECURITY not in ("starttls", "ssl"):
+            raise ValueError("SMTP must use TLS outside development.")
         if not self.SECRET_KEY:
             if self.is_production or not self.is_development:
                 raise ValueError("SECRET_KEY must be set when ENVIRONMENT is not 'development'.")
@@ -145,6 +153,8 @@ class Settings(BaseSettings):
             logger.warning("SECRET_KEY not set; using a random per-process key (sessions reset on restart).")
         elif len(self.SECRET_KEY) < 32:
             raise ValueError("SECRET_KEY must be at least 32 characters.")
+        if self.is_production and (self.MFA_ENFORCED is False or self.COOKIE_SECURE is False):
+            raise ValueError("Production requires MFA for privileged roles and secure cookies.")
         if self.is_production and self.DEMO_MODE:
             raise ValueError("DEMO_MODE cannot be enabled when ENVIRONMENT is 'production'.")
         if self.is_production and not self.database_url:

@@ -1,9 +1,9 @@
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import List, Optional
 from fastapi import APIRouter, Depends, Query, HTTPException, Body
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.models import AgentRun, SecurityEvent, AuditLog, User
+from app.models import AgentRun, SecurityEvent, AuditLog, User, naive_utc_now
 from app.utils.auth import require_authenticated_user
 from app.schemas import SecurityEventResponse, AcknowledgeEventRequest
 
@@ -12,6 +12,9 @@ router = APIRouter(prefix="/events", tags=["Unified Security Events"])
 @router.get("", response_model=List[SecurityEventResponse])
 def list_security_events(
     severity: Optional[str] = None,
+    days: int = Query(30, ge=1, le=365),
+    actual_only: bool = False,
+    surface: Optional[str] = Query(None, pattern="^(web|email|files)$"),
     threat_category: Optional[str] = None,
     source: Optional[str] = None,
     is_acknowledged: Optional[bool] = None,
@@ -21,6 +24,16 @@ def list_security_events(
     db: Session = Depends(get_db)
 ):
     query = db.query(SecurityEvent)
+    if actual_only or surface:
+        query = query.filter(SecurityEvent.timestamp >= naive_utc_now() - timedelta(days=days))
+    if actual_only:
+        query = query.filter(SecurityEvent.is_simulated.is_(False))
+    if surface == "web":
+        query = query.filter((SecurityEvent.domain.isnot(None)) | SecurityEvent.event_source.ilike("%DNS%") | SecurityEvent.event_source.ilike("%URL%"))
+    elif surface == "email":
+        query = query.filter(SecurityEvent.event_source.ilike("%email%") | SecurityEvent.threat_category.ilike("%phishing%"))
+    elif surface == "files":
+        query = query.filter(SecurityEvent.file_hash.isnot(None) | SecurityEvent.threat_category.ilike("%file%") | SecurityEvent.threat_category.ilike("%DLP%"))
     if severity and severity != "All":
         query = query.filter(SecurityEvent.severity == severity)
     if threat_category and threat_category != "All":

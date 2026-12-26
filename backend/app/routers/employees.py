@@ -3,9 +3,9 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.models import Employee, SecurityEvent, Incident, User, AuditLog
-from app.schemas import EmployeeCreateRequest, EmployeeUpdateRequest, EmployeeResponse, SecurityEventResponse
-from app.utils.auth import require_roles, require_authenticated_user, ADMIN_ROLES, STAFF_ROLES
+from app.models import Employee, SecurityEvent, Incident, User, AuditLog, PasswordResetToken, UserSession, NotificationDelivery, naive_utc_now
+from app.schemas import EmployeeCreateRequest, EmployeeUpdateRequest, EmployeeResponse, SecurityEventResponse, NotificationDeliveryResponse
+from app.utils.auth import require_roles, require_authenticated_user, ADMIN_ROLES, STAFF_ROLES, revoke_user_sessions
 
 router = APIRouter(prefix="/employees", tags=["Employee Management"])
 
@@ -189,6 +189,45 @@ def bulk_import_employees(
         "errors": errors
     }
 
+@router.get("/me/notifications", response_model=List[NotificationDeliveryResponse])
+def my_notifications(db: Session = Depends(get_db), current_user: User = Depends(require_authenticated_user)):
+    return db.query(NotificationDelivery).filter(
+        NotificationDelivery.recipient_address == current_user.email,
+        NotificationDelivery.recipient_type == "EMPLOYEE",
+    ).order_by(NotificationDelivery.sent_at.desc()).limit(100).all()
+
+
+@router.get("/me/events", response_model=List[SecurityEventResponse])
+def my_events(db: Session = Depends(get_db), current_user: User = Depends(require_authenticated_user)):
+    from sqlalchemy import or_, func
+    filters = [func.lower(SecurityEvent.user_account) == current_user.email.lower()]
+    if current_user.employee_id:
+        filters.append(SecurityEvent.employee_id == current_user.employee_id)
+    return db.query(SecurityEvent).filter(or_(*filters), SecurityEvent.is_simulated.is_(False)).order_by(SecurityEvent.timestamp.desc()).limit(100).all()
+
+
+@router.delete("/{employee_id}")
+def archive_employee(employee_id: str, db: Session = Depends(get_db), owner: User = Depends(require_roles(["Super Admin"]))):
+    from app.routers.users import _cancel_invites, _revoke_credentials
+    emp = db.query(Employee).filter(Employee.employee_id == employee_id).first()
+    if not emp:
+        raise HTTPException(404, "Directory record not found.")
+    account = db.query(User).filter(User.email == emp.company_email).first()
+    if account and account.role == "Super Admin":
+        raise HTTPException(409, "The owner account cannot be removed.")
+    emp.is_active = False
+    if account:
+        _cancel_invites(db, account)
+        _revoke_credentials(db, account)
+        db.query(PasswordResetToken).filter(PasswordResetToken.user_id == account.id).delete(synchronize_session=False)
+        db.query(UserSession).filter(UserSession.user_id == account.id).delete(synchronize_session=False)
+        db.delete(account)
+    db.add(AuditLog(action="EMPLOYEE_REMOVED", actor=owner.email, resource_type="Employee", resource_id=employee_id,
+                    details="Directory record archived; linked account removed; historical evidence retained."))
+    db.commit()
+    return {"status": "archived"}
+
+
 @router.get("/{employee_id}/events", response_model=List[SecurityEventResponse])
 def get_employee_security_events(employee_id: str, db: Session = Depends(get_db),
                                  current_user: User = Depends(require_authenticated_user)):
@@ -200,8 +239,7 @@ def get_employee_security_events(employee_id: str, db: Session = Depends(get_db)
 
     events = db.query(SecurityEvent).filter(
         (SecurityEvent.employee_id == emp.employee_id) |
-        (SecurityEvent.user_account.ilike(f"%{emp.company_email}%")) |
-        (SecurityEvent.user_account.ilike(f"%{emp.full_name.split()[0]}%"))
+        (SecurityEvent.user_account == emp.company_email)
     ).order_by(SecurityEvent.timestamp.desc()).all()
 
     return events

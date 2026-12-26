@@ -33,6 +33,12 @@ export const NotificationsPage: React.FC<Props> = ({ currentUser }) => {
 
   const load = useCallback(async () => {
     try {
+      if(currentUser?.role === 'Employee'){
+        const all = await api.getMyNotifications();
+        const filtered=all.filter(n=>(status==='All'||n.delivery_status===status)&&(channel==='All'||n.channel===channel)&&(!search||n.title.toLowerCase().includes(search.toLowerCase())));
+        const counts:Record<string,number>={};all.forEach(n=>counts[n.delivery_status]=(counts[n.delivery_status]||0)+1);
+        setRows(filtered);setSummary(counts);setError(null);return;
+      }
       const [list, sum] = await Promise.all([
         api.getNotificationDeliveries({ status, channel, q: search.trim(), limit: 100 }), api.getDeliverySummary(),
       ]);
@@ -44,7 +50,7 @@ export const NotificationsPage: React.FC<Props> = ({ currentUser }) => {
     } finally {
       setLoaded(true);
     }
-  }, [status, channel, search]);
+  }, [status, channel, search, currentUser?.role]);
 
   useEffect(() => {
     void load();

@@ -15,7 +15,7 @@ const card = 'bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark
 
 export const AdministrationPage: React.FC<Props> = ({ currentUser }) => {
   const isSuper = currentUser.role === 'Super Admin';
-  const roleChoices: UserRole[] = isSuper ? ROLES : ['SOC Analyst', 'Employee'];
+  const roleChoices: UserRole[] = ['Security Administrator', 'SOC Analyst', 'Employee'];
   const [tab, setTab] = useState<'users' | 'audit' | 'config'>('users');
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -24,7 +24,11 @@ export const AdministrationPage: React.FC<Props> = ({ currentUser }) => {
   // users
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [form, setForm] = useState({ email: '', full_name: '', role: 'SOC Analyst', department: '', temporary_password: '' });
-  const [mode, setMode] = useState<'invite' | 'password'>('invite');
+  const [invites, setInvites] = useState<Awaited<ReturnType<typeof api.getInvites>> | null>(null);
+  const [passwordTarget, setPasswordTarget] = useState<AdminUser | null>(null);
+  const [replacement, setReplacement] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
+  const [confirmation, setConfirmation] = useState('');
   const [settings, setSettings] = useState<SettingDef[]>([]);
   const [draft, setDraft] = useState<Record<string, number | string>>({});
   const [integrations, setIntegrations] = useState<IntegrationRow[]>([]);
@@ -36,8 +40,8 @@ export const AdministrationPage: React.FC<Props> = ({ currentUser }) => {
   const [integrity, setIntegrity] = useState<{ valid: boolean; checked: number; first_bad_id: number | null } | null>(null);
 
   const loadUsers = useCallback(async () => {
-    try { setUsers(await api.getUsers()); } catch (e: any) { setError(e.message); }
-  }, []);
+    try { setUsers(await api.getUsers()); if (isSuper) setInvites(await api.getInvites()); } catch (e: any) { setError(e.message); }
+  }, [isSuper]);
 
   const loadConfig = useCallback(async () => {
     try {
@@ -53,7 +57,7 @@ export const AdministrationPage: React.FC<Props> = ({ currentUser }) => {
     try { setEntries(await api.getAudit({ q: search.trim() || undefined, limit: 100 })); } catch (e: any) { setError(e.message); }
   }, [search]);
 
-  useEffect(() => { if (tab === 'users') void loadUsers(); }, [tab, loadUsers]);
+  useEffect(() => { if (tab !== 'users') return; void loadUsers(); const timer = window.setInterval(loadUsers, 5000); return () => clearInterval(timer); }, [tab, loadUsers]);
   useEffect(() => { if (tab === 'audit') void loadAudit(); }, [tab, loadAudit]);
   useEffect(() => { if (tab === 'config') void loadConfig(); }, [tab, loadConfig]);
 
@@ -74,10 +78,10 @@ export const AdministrationPage: React.FC<Props> = ({ currentUser }) => {
 
   const createUser = (e: React.FormEvent) => {
     e.preventDefault();
-    void act(mode === 'invite' ? `Created ${form.email}. An activation link was emailed so they can choose their own password.` : `Created ${form.email}. They must choose a new password at first sign-in.`, async () => {
+    void act(`Created ${form.email}. Invitation recorded; check email status below. Share the temporary password privately.`, async () => {
       await api.createUser({
         email: form.email, full_name: form.full_name, role: form.role, department: form.department || undefined,
-        ...(mode === 'invite' ? { send_invite: true } : { send_invite: false, temporary_password: form.temporary_password }),
+        temporary_password: form.temporary_password,
       });
       setForm({ email: '', full_name: '', role: 'SOC Analyst', department: '', temporary_password: '' });
     }, loadUsers);
@@ -109,7 +113,11 @@ export const AdministrationPage: React.FC<Props> = ({ currentUser }) => {
 
       {tab === 'users' && (
         <>
-          <form onSubmit={createUser} className={card + ' p-4 grid gap-3 md:grid-cols-6 items-end'}>
+          {isSuper && <div className={card + ' p-4 text-xs space-y-2'}>
+            <div className="flex items-center justify-between"><h2 className="text-sm font-semibold">User onboarding</h2><span className={invites?.configured ? 'text-emerald-600' : 'text-amber-600'}>{invites?.configured ? 'SMTP configured · delivery tracked' : 'Email transport not configured'}</span></div>
+            <p className="text-slate-500">Create an account and set a private temporary password. An invitation with sign-in and installation links is queued automatically. Passwords are never emailed.</p>
+          </div>}
+          {isSuper && <form onSubmit={createUser} className={card + ' p-4 grid gap-3 md:grid-cols-6 items-end'}>
             <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 md:col-span-2">Work email
               <input required type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className={field + ' w-full mt-1'} />
             </label>
@@ -124,18 +132,15 @@ export const AdministrationPage: React.FC<Props> = ({ currentUser }) => {
             <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">Department
               <input value={form.department} onChange={(e) => setForm({ ...form, department: e.target.value })} className={field + ' w-full mt-1'} />
             </label>
-            <fieldset className="md:col-span-3 text-xs text-slate-700 dark:text-slate-300">
-              <legend className="font-semibold mb-1">How they get access</legend>
-              <label className="mr-4"><input type="radio" checked={mode === 'invite'} onChange={() => setMode('invite')} /> Email an activation link (recommended)</label>
-              <label><input type="radio" checked={mode === 'password'} onChange={() => setMode('password')} /> Set a temporary password</label>
-              {mode === 'password' && <input required minLength={12} type="text" autoComplete="off" placeholder="12+ characters" value={form.temporary_password} onChange={(e) => setForm({ ...form, temporary_password: e.target.value })} className={field + ' w-full mt-1 font-mono'} />}
-            </fieldset>
+            <label className="md:col-span-3 text-xs font-semibold text-slate-700 dark:text-slate-300">Temporary password (12+ characters)
+              <input required minLength={12} maxLength={256} type="password" autoComplete="new-password" value={form.temporary_password} onChange={(e) => setForm({ ...form, temporary_password: e.target.value })} className={field + ' w-full mt-1'} />
+            </label>
             <div className="md:col-span-3 flex items-end">
               <button disabled={busy} className="flex items-center gap-1.5 px-3.5 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-semibold disabled:opacity-50">
                 <UserPlus className="w-3.5 h-3.5" /> Create user
               </button>
             </div>
-          </form>
+          </form>}
 
           <div className={card + ' overflow-hidden'}>
             <div className="overflow-x-auto">
@@ -143,17 +148,18 @@ export const AdministrationPage: React.FC<Props> = ({ currentUser }) => {
                 <thead>
                   <tr className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[11px]">
                     <th className="py-3 px-4">User</th><th className="py-3 px-4">Role</th><th className="py-3 px-4">MFA</th>
-                    <th className="py-3 px-4">Last sign-in</th><th className="py-3 px-4">Status</th><th className="py-3 px-4 text-right">Actions</th>
+                    <th className="py-3 px-4">Last sign-in</th><th className="py-3 px-4">Status</th>{isSuper && <th className="py-3 px-4">Invitation</th>}<th className="py-3 px-4 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {users.map((u) => {
                     const self = u.id === currentUser.id;
+                    const invite = invites?.invitations[u.email];
                     return (
                       <tr key={u.id}>
                         <td className="py-3 px-4"><div className="font-semibold text-slate-900 dark:text-white">{u.full_name}</div><div className="text-slate-500 font-mono">{u.email}</div></td>
                         <td className="py-3 px-4">
-                          <select disabled={self || busy || (!isSuper && !['SOC Analyst', 'Employee'].includes(u.role))} value={u.role}
+                          <select disabled={self || busy || !isSuper} value={u.role}
                             onChange={(e) => void act(`Role for ${u.email} is now ${e.target.value}. Their sessions were signed out.`, () => api.updateUser(u.id, { role: e.target.value }), loadUsers)}
                             className={field}>
                             {roleChoices.concat(roleChoices.includes(u.role) ? [] : [u.role]).map((r) => <option key={r}>{r}</option>)}
@@ -162,16 +168,21 @@ export const AdministrationPage: React.FC<Props> = ({ currentUser }) => {
                         <td className="py-3 px-4">{u.mfa_enabled ? <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400"><BadgeCheck className="w-3.5 h-3.5" />On</span> : <span className="text-slate-500">Off</span>}</td>
                         <td className="py-3 px-4 text-slate-600 dark:text-slate-400">{when(u.last_login)}</td>
                         <td className="py-3 px-4">{u.is_active ? 'Active' : <span className="text-red-600 dark:text-red-400 font-semibold">Deactivated</span>}</td>
+                        {isSuper && <td className="py-3 px-4"><span title={invite?.error || undefined} className={invite?.status === 'SENT' ? 'text-emerald-600' : 'text-slate-500'}>{invite?.status === 'SENT' ? 'Accepted by mail server' : invite?.status?.replace('_', ' ') || '—'}</span></td>}
                         <td className="py-3 px-4 text-right whitespace-nowrap space-x-3">
-                          {!u.last_login && <button disabled={busy} onClick={() => void act(`Activation link re-sent to ${u.email}.`, () => api.resendInvite(u.id))} className="text-violet-600 dark:text-violet-400 font-semibold hover:underline disabled:opacity-50">Resend invite</button>}
+                          {isSuper && !self && <>
+                          {u.is_active && <button disabled={busy} onClick={() => void act(`Invitation requested for ${u.email}. Check delivery status.`, () => api.resendInvite(u.id), loadUsers)} className="text-violet-600 dark:text-violet-400 font-semibold hover:underline disabled:opacity-50">Resend invite</button>}
                           <button disabled={busy} onClick={() => void act(`MFA reset for ${u.email}. They must enrol again.`, () => api.resetUserMfa(u.id), loadUsers)} className="text-sky-600 dark:text-sky-400 font-semibold hover:underline disabled:opacity-50">Reset MFA</button>
                           <button disabled={busy} onClick={() => void act(`Signed ${u.email} out everywhere.`, () => api.revokeUserSessions(u.id))} className="text-sky-600 dark:text-sky-400 font-semibold hover:underline disabled:opacity-50">Sign out</button>
+                          <button disabled={busy} onClick={() => {setReplacement(''); setPasswordTarget(u);}} className="text-sky-600 font-semibold hover:underline">Set password</button>
+                          <button disabled={busy} onClick={() => {setConfirmation(''); setDeleteTarget(u);}} className="text-red-600 font-semibold hover:underline">Delete</button>
                           {!self && (
                             <button disabled={busy} onClick={() => void act(`${u.email} is now ${u.is_active ? 'deactivated' : 'active'}.`, () => api.updateUser(u.id, { is_active: !u.is_active }), loadUsers)}
                               className={`font-semibold hover:underline disabled:opacity-50 ${u.is_active ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
                               {u.is_active ? 'Deactivate' : 'Reactivate'}
                             </button>
                           )}
+                          </>}
                         </td>
                       </tr>
                     );
@@ -183,6 +194,12 @@ export const AdministrationPage: React.FC<Props> = ({ currentUser }) => {
         </>
       )}
 
+      {passwordTarget && <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4"><form className={card + ' p-6 w-full max-w-md space-y-4'} onSubmit={e => { e.preventDefault(); void act('Temporary password updated. Sessions revoked.', async () => { await api.setTemporaryPassword(passwordTarget.id, replacement); setPasswordTarget(null); setReplacement(''); }, loadUsers); }}>
+        <h2 className="font-bold">Set temporary password</h2><p className="text-xs text-slate-500">{passwordTarget.email} · Share the new password privately.</p><input aria-label="New temporary password" autoFocus type="password" required minLength={12} autoComplete="new-password" value={replacement} onChange={e => setReplacement(e.target.value)} className={field + ' w-full'} />{error && <p role="alert" className="text-red-600 text-xs">{error}</p>}
+        <div className="flex justify-end gap-3"><button type="button" onClick={() => {setPasswordTarget(null); setReplacement('');}}>Cancel</button><button disabled={busy} className="px-4 py-2 bg-sky-600 text-white rounded-lg">Set password</button></div></form></div>}
+      {deleteTarget && <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4"><form className={card + ' p-6 w-full max-w-md space-y-4'} onSubmit={e => { e.preventDefault(); if (confirmation !== deleteTarget.email) return; void act('Account deleted. Sessions and reset links revoked; audit history preserved.', async () => {await api.deleteUser(deleteTarget.id); setDeleteTarget(null);}, loadUsers); }}>
+        <h2 className="font-bold text-red-600">Delete account</h2><p className="text-sm">Permanently remove access for {deleteTarget.email}? Type their email to confirm. Historical incidents and audit logs are retained.</p><input aria-label="Confirm account email" autoFocus value={confirmation} onChange={e => setConfirmation(e.target.value)} className={field + ' w-full'} />{error && <p role="alert" className="text-red-600 text-xs">{error}</p>}
+        <div className="flex justify-end gap-3"><button type="button" onClick={() => setDeleteTarget(null)}>Cancel</button><button disabled={busy || confirmation !== deleteTarget.email} className="px-4 py-2 bg-red-600 text-white rounded-lg disabled:opacity-50">Delete account</button></div></form></div>}
       {tab === 'audit' && (
         <>
           <div className="flex flex-wrap items-center gap-3">

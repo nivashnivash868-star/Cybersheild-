@@ -101,7 +101,7 @@ def test_transient_failure_retries_with_backoff_then_gives_up(db, monkeypatch):
     db.refresh(row)
     assert row.delivery_status == "QUEUED" and row.retry_count == 1
     assert row.next_attempt_at > naive_utc_now() + timedelta(seconds=30)
-    assert "smtp down" in row.last_error
+    assert "ConnectionError" in row.last_error
 
     for _ in range(2):                                   # make it due again and fail twice more
         row.next_attempt_at = naive_utc_now() - timedelta(seconds=1)

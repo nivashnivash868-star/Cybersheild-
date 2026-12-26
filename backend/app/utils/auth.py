@@ -91,6 +91,11 @@ def csrf_token_for(raw_session_token: str) -> str:
     return hmac_hex("csrf-v1", raw_session_token)
 
 
+def owner_role_allowed(user: User) -> bool:
+    # An imported database may contain old privileged accounts. Never grant them owner access.
+    return (user.email.lower() == settings.OWNER_EMAIL) == (user.role == "Super Admin")
+
+
 def user_needs_mfa(user: User) -> bool:
     return bool(user.mfa_enabled) or (settings.mfa_enforced and user.role in PRIVILEGED_ROLES)
 
@@ -154,7 +159,7 @@ def get_session_context(request: Request, db: Session = Depends(get_db)) -> Opti
     if row.expires_at <= now or row.last_seen_at + timedelta(minutes=settings.SESSION_IDLE_MINUTES) <= now:
         return None
     user = db.get(User, row.user_id)
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or not owner_role_allowed(user):
         return None
 
     if request.method not in _SAFE_METHODS:

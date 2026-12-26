@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, ConfigDict, EmailStr
 class UserLoginRequest(BaseModel):
     email: str = Field(..., max_length=255, description="Company user email")
     password: str = Field(..., min_length=1, max_length=256)
+    owner_portal: bool = False
 
 class UserProfileResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -61,7 +62,7 @@ class UserCreateRequest(BaseModel):
     department: Optional[str] = Field(None, max_length=128)
     employee_id: Optional[str] = Field(None, max_length=64)
     temporary_password: Optional[str] = Field(None, max_length=256)
-    send_invite: Optional[bool] = Field(None, description="Email an activation link so the person chooses their own password. Default when no temporary password is given.")
+    send_invite: Optional[bool] = Field(None, description="Compatibility field; an invitation is always queued. Password must be set by owner.")
 
 class UserAdminUpdateRequest(BaseModel):
     role: Optional[str] = None

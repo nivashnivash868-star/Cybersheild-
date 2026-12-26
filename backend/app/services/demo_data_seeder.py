@@ -51,7 +51,7 @@ def seed_demo_soc_data(db: Session, force_reset: bool = False):
     # --- 1. RBAC Users (Super Admin, SecAdmin, SOC Analyst, Employee) ---
     users = [
         User(
-            email="admin@cybershield.corp",
+            email=settings.OWNER_EMAIL,
             hashed_password=default_password_hash,
             full_name="Chief Information Security Officer (CISO)",
             role="Super Admin",

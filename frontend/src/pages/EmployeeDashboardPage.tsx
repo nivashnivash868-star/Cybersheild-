@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   ShieldCheck, AlertTriangle, Globe, Bell, CheckCircle2,
   ExternalLink, Mail, Send, Lock, ArrowRight, ShieldAlert,
@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { api } from '../api/client';
-import { UserSession } from '../types';
+import { UserSession, SecurityEvent } from '../types';
 
 interface Props {
   currentUser?: UserSession | null;
@@ -15,25 +15,23 @@ interface Props {
 
 export const EmployeeDashboardPage: React.FC<Props> = ({ currentUser, onNavigateToTab }) => {
   const { theme } = useTheme();
-  const employeeName = currentUser?.name || 'Rahul Kumar';
-  const employeeEmail = currentUser?.email || 'rahul.k@company.com';
+  const employeeName = currentUser?.name || 'Employee';
+  const employeeEmail = currentUser?.email || '';
 
   const [reportType, setReportType] = useState<'email' | 'url'>('email');
   const [reportContent, setReportContent] = useState('');
   const [submittingReport, setSubmittingReport] = useState(false);
   const [reportSuccess, setReportSuccess] = useState(false);
 
-  // Recent Alerts matching Screen 9
-  const recentAlerts = [
-    { id: 1, time: '10:24 AM', alert: 'Suspicious Website Blocked', risk: 'High' },
-    { id: 2, time: '09:12 AM', alert: 'Suspicious Email Detected', risk: 'Medium' },
-    { id: 3, time: '08:30 AM', alert: 'File Upload Monitored', risk: 'Low' },
-  ];
-
+  const [events,setEvents]=useState<SecurityEvent[]>([]);
+  const [loadError,setLoadError]=useState('');
+  const [reportError,setReportError]=useState('');
+  useEffect(()=>{let active=true;const load=()=>api.getMyEvents().then(r=>{if(active){setEvents(r);setLoadError('')}}).catch(e=>{if(active)setLoadError(e.message)});void load();const id=setInterval(load,10000);return()=>{active=false;clearInterval(id)};},[]);
+  const recentAlerts=events.slice(0,10).map(e=>({id:e.event_id,time:new Date(e.timestamp.endsWith('Z')?e.timestamp:e.timestamp+'Z').toLocaleString(),alert:e.threat_category,risk:e.severity}));
   const handleReportSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reportContent.trim()) return;
-    setSubmittingReport(true);
+    setSubmittingReport(true); setReportSuccess(false); setReportError('');
     try {
       await api.analyzePhishing({
         submission_type: reportType,
@@ -42,8 +40,7 @@ export const EmployeeDashboardPage: React.FC<Props> = ({ currentUser, onNavigate
       setReportSuccess(true);
       setReportContent('');
     } catch (err: any) {
-      setReportSuccess(true);
-      setReportContent('');
+      setReportError(err.message);
     } finally {
       setSubmittingReport(false);
     }
@@ -69,6 +66,7 @@ export const EmployeeDashboardPage: React.FC<Props> = ({ currentUser, onNavigate
         </div>
       </div>
 
+      {loadError && <p role="alert" className="text-red-600 text-xs">{loadError}</p>}
       {/* 4 KPI Cards matching Screen 9 */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {/* Card 1: Security Alerts */}
@@ -78,7 +76,7 @@ export const EmployeeDashboardPage: React.FC<Props> = ({ currentUser, onNavigate
           </div>
           <div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Security Alerts</div>
-            <div className="text-2xl font-bold text-slate-900 dark:text-white">5</div>
+            <div className="text-2xl font-bold text-slate-900 dark:text-white">{events.length}</div>
           </div>
         </div>
 
@@ -89,7 +87,7 @@ export const EmployeeDashboardPage: React.FC<Props> = ({ currentUser, onNavigate
           </div>
           <div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Suspicious URLs</div>
-            <div className="text-2xl font-bold text-slate-900 dark:text-white">2</div>
+            <div className="text-2xl font-bold text-slate-900 dark:text-white">{events.filter(e=>!!e.domain).length}</div>
           </div>
         </div>
 
@@ -100,7 +98,7 @@ export const EmployeeDashboardPage: React.FC<Props> = ({ currentUser, onNavigate
           </div>
           <div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Action Required</div>
-            <div className="text-2xl font-bold text-red-600 dark:text-red-400">1</div>
+            <div className="text-2xl font-bold text-red-600 dark:text-red-400">{events.filter(e=>!e.is_acknowledged).length}</div>
           </div>
         </div>
 
@@ -141,6 +139,7 @@ export const EmployeeDashboardPage: React.FC<Props> = ({ currentUser, onNavigate
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {!recentAlerts.length && <tr><td colSpan={3} className="p-6 text-center text-slate-500">No actual alerts to display.</td></tr>}
                   {recentAlerts.map((alt) => (
                     <tr key={alt.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition">
                       <td className="py-3 px-4 font-mono text-slate-500 dark:text-slate-400">{alt.time}</td>
@@ -184,6 +183,7 @@ export const EmployeeDashboardPage: React.FC<Props> = ({ currentUser, onNavigate
                 {submittingReport ? 'Sending...' : 'Report'}
               </button>
             </form>
+            {reportError && <p role="alert" className="text-red-600 text-xs">{reportError}</p>}
             {reportSuccess && (
               <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold mt-1">
                 ✓ Report delivered to SOC Analyst team. Thank you!

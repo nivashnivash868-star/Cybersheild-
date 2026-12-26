@@ -49,6 +49,8 @@ def retry_delivery(delivery_id: int, db: Session = Depends(get_db), admin: User 
     row = db.get(NotificationDelivery, delivery_id)
     if not row:
         raise HTTPException(status_code=404, detail="Delivery not found.")
+    if row.recipient_type in ("ACCOUNT_INVITE", "ACCOUNT"):
+        raise HTTPException(409, "Use Administration to resend an invitation or the password reset flow to issue a fresh link.")
     if row.delivery_status not in ("FAILED", "NOT_CONFIGURED"):
         raise HTTPException(status_code=409, detail=f"Only failed or unconfigured deliveries can be retried (this one is {row.delivery_status}).")
     row.delivery_status, row.retry_count, row.last_error = "QUEUED", 0, None

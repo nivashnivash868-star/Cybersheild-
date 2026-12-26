@@ -17,40 +17,28 @@ API = "/api/v1"
 STRONG = "Activated-Password-2026-zz"
 
 
-def _invite_token(db, email):
-    row = db.query(NotificationDelivery).filter(NotificationDelivery.recipient_address == email).order_by(NotificationDelivery.id.desc()).first()
-    return re.search(r"reset_token=([\w\-]+)&activate=1", row.message_body).group(1)
-
-
-# --- account creation and activation --------------------------------------------------------------------------------
-def test_security_administrator_invites_an_analyst_who_activates_their_own_account(secadmin, db):
-    res = secadmin.post(f"{API}/users", json={"email": "new.analyst@company.com", "full_name": "New Analyst", "role": "SOC Analyst", "department": "SOC"})
+def test_owner_invites_analyst_with_temporary_password(admin, secadmin, db):
+    payload = {"email": "new.analyst@company.com", "full_name": "New Analyst", "role": "SOC Analyst", "department": "SOC", "temporary_password": STRONG}
+    assert secadmin.post(f"{API}/users", json=payload).status_code == 403
+    res = admin.post(f"{API}/users", json=payload)
     assert res.status_code == 201 and res.json()["role"] == "SOC Analyst"
-    token = _invite_token(db, "new.analyst@company.com")
-    row = db.query(NotificationDelivery).filter(NotificationDelivery.recipient_address == "new.analyst@company.com").one()
-    assert "Activate your CYBERSHIELD AI account" in row.title and row.body_preview == "(redacted)"      # the link is not kept in the preview
-
-    with make_client() as c:                                       # nobody knows a password yet
-        assert login(c, "new.analyst@company.com", "anything-at-all-123").status_code == 401
-        assert c.post(f"{API}/auth/reset-password", json={"token": token, "new_password": "weak"}).status_code == 422
-        assert c.post(f"{API}/auth/reset-password", json={"token": token, "new_password": STRONG}).status_code == 200
-        assert c.post(f"{API}/auth/reset-password", json={"token": token, "new_password": STRONG}).status_code == 400   # single use
-        state = login(c, "new.analyst@company.com", STRONG).json()
-        assert state["user"]["role"] == "SOC Analyst" and state["must_change_password"] is False
-        assert c.get(f"{API}/dashboard/metrics").status_code == 200
-        assert c.get(f"{API}/admin/overview").status_code == 403          # an analyst has no administrator dashboard
-    assert db.query(AuditLog).filter(AuditLog.action == "USER_CREATED", AuditLog.actor == "secadmin@cybershield.corp").count() >= 1
-
-
-def test_a_temporary_password_can_be_used_instead_of_an_invite(secadmin, db):
-    secadmin.post(f"{API}/users", json={"email": "temp.pw@company.com", "full_name": "Temp Pw", "role": "SOC Analyst", "temporary_password": "Temporary-Pass-2026-q"})
-    assert db.query(NotificationDelivery).filter(NotificationDelivery.recipient_address == "temp.pw@company.com").count() == 0
+    row = db.query(NotificationDelivery).filter(NotificationDelivery.recipient_address == payload["email"]).one()
+    assert "invited" in row.title and STRONG not in row.message_body and "install=1" in row.message_body
     with make_client() as c:
-        assert login(c, "temp.pw@company.com", "Temporary-Pass-2026-q").json()["must_change_password"] is True
+        assert login(c, payload["email"], STRONG).json()["must_change_password"] is True
+        assert c.get(f"{API}/dashboard/metrics").status_code == 403
+        assert c.post(f"{API}/auth/change-password", json={"current_password": STRONG, "new_password": "Different-Secure-Pass-26!"}).status_code == 200
+        assert c.get(f"{API}/dashboard/metrics").status_code == 200
+        assert c.get(f"{API}/admin/overview").status_code == 403
+    assert db.query(AuditLog).filter(AuditLog.action == "USER_CREATED", AuditLog.actor == ACCOUNTS["admin"]).count() >= 1
+
+
+def test_creation_requires_a_temporary_password(admin):
+    assert admin.post(f"{API}/users", json={"email":"temp.pw@company.com","full_name":"Temp Pw","role":"SOC Analyst"}).status_code == 422
 
 
 def test_a_security_administrator_cannot_create_or_touch_administrators(secadmin, admin, db):
-    base = {"full_name": "Someone", "send_invite": True}
+    base = {"full_name": "Someone", "temporary_password": STRONG}
     assert secadmin.post(f"{API}/users", json={**base, "email": "x1@company.com", "role": "Super Admin"}).status_code == 403
     assert secadmin.post(f"{API}/users", json={**base, "email": "x2@company.com", "role": "Security Administrator"}).status_code == 403
     assert admin.post(f"{API}/users", json={**base, "email": "x3@company.com", "role": "Security Administrator"}).status_code == 201
@@ -66,12 +54,12 @@ def test_analysts_cannot_manage_accounts(analyst):
     assert analyst.post(f"{API}/users", json={"email": "z@company.com", "full_name": "Z", "role": "SOC Analyst"}).status_code == 403
 
 
-def test_activating_and_deactivating_an_analyst_takes_effect_immediately(secadmin, db):
-    made = secadmin.post(f"{API}/users", json={"email": "toggle.me@company.com", "full_name": "Toggle Me", "role": "SOC Analyst", "temporary_password": "Temporary-Pass-2026-q"}).json()
+def test_activating_and_deactivating_an_analyst_takes_effect_immediately(admin, db):
+    made = admin.post(f"{API}/users", json={"email": "toggle.me@company.com", "full_name": "Toggle Me", "role": "SOC Analyst", "temporary_password": "Temporary-Pass-2026-q"}).json()
     with make_client() as c:
         login(c, "toggle.me@company.com", "Temporary-Pass-2026-q")
         assert c.get(f"{API}/auth/me").status_code == 200
-        assert secadmin.patch(f"{API}/users/{made['id']}", json={"is_active": False}).json()["is_active"] is False
+        assert admin.patch(f"{API}/users/{made['id']}", json={"is_active": False}).json()["is_active"] is False
         assert c.get(f"{API}/auth/me").status_code == 401                          # signed out the moment they are deactivated
 
 

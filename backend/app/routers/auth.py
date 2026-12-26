@@ -18,7 +18,7 @@ from app.utils.auth import (
     SessionContext, burn_password_check, check_totp, clear_session_cookies, create_session,
     get_password_hash, new_totp_secret, password_needs_rehash, require_session, revoke_user_sessions,
     set_session_cookies, totp_uri, user_needs_mfa, user_totp_secret, validate_password_strength,
-    verify_password,
+    verify_password, owner_role_allowed,
 )
 from app.utils.crypto import decrypt_text, encrypt_text, sha256_hex
 from app.utils.ratelimit import client_ip, enforce, limiter
@@ -79,7 +79,7 @@ def login(payload: UserLoginRequest, request: Request, response: Response, db: S
         db.commit()
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, _BAD_LOGIN)
 
-    if not user.is_active:
+    if not user.is_active or not owner_role_allowed(user) or (payload.owner_portal and user.role != "Super Admin"):
         _audit(db, "AUTH_LOGIN_BLOCKED", user.email, user, "Correct password on a deactivated account.")
         db.commit()
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, _BAD_LOGIN)
@@ -254,7 +254,7 @@ def forgot_password(payload: ForgotPasswordRequest, request: Request, db: Sessio
     enforce(request, "forgot", 5)
     email = payload.email.strip().lower()
     user = db.query(User).filter(User.email == email, User.is_active.is_(True)).first()
-    if user is not None and limiter.hit(f"forgot-user:{user.id}", 3, 3600):
+    if user is not None and owner_role_allowed(user) and not user.must_change_password and limiter.hit(f"forgot-user:{user.id}", 3, 3600):
         raw = secrets.token_urlsafe(32)
         db.add(PasswordResetToken(
             token_hash=sha256_hex(raw), user_id=user.id,
@@ -270,7 +270,7 @@ def forgot_password(payload: ForgotPasswordRequest, request: Request, db: Sessio
         )
         _audit(db, "PASSWORD_RESET_REQUESTED", user.email, user, "Reset link queued.")
         db.commit()
-    return {"status": "success", "message": "If that account exists, a reset link has been emailed."}
+    return {"status": "success", "message": "If the account is eligible and email is configured, a reset link will be sent."}
 
 
 @router.post("/reset-password")
@@ -281,7 +281,7 @@ def reset_password(payload: PasswordResetRequest, request: Request, db: Session 
     if row is None or row.used_at is not None or row.expires_at <= now:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "This reset link is invalid or has expired.")
     user = db.get(User, row.user_id)
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or not owner_role_allowed(user):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "This reset link is invalid or has expired.")
     validate_password_strength(payload.new_password, user.email)
     user.hashed_password = get_password_hash(payload.new_password)
@@ -289,7 +289,7 @@ def reset_password(payload: PasswordResetRequest, request: Request, db: Session 
     user.must_change_password = False
     user.failed_login_count = 0
     user.locked_until = None
-    row.used_at = now
+    db.query(PasswordResetToken).filter(PasswordResetToken.user_id == user.id, PasswordResetToken.used_at.is_(None)).update({PasswordResetToken.used_at: now}, synchronize_session=False)
     revoke_user_sessions(db, user.id)
     _audit(db, "PASSWORD_RESET_COMPLETED", user.email, user, "Password reset with a one-time link; all sessions revoked.")
     db.commit()

@@ -6,9 +6,11 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 import { useTheme } from '../context/ThemeContext';
-import { Employee, Severity } from '../types';
+import { Employee, Severity, UserSession } from '../types';
 
-export const EmployeeManagementPage: React.FC = () => {
+export const EmployeeManagementPage: React.FC<{currentUser: UserSession; onManageAccounts:()=>void}> = ({currentUser,onManageAccounts}) => {
+  const [pageError,setPageError]=useState('');
+  const isOwner=currentUser.role==='Super Admin';
   const { theme } = useTheme();
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [loading, setLoading] = useState(true);
@@ -34,18 +36,6 @@ export const EmployeeManagementPage: React.FC = () => {
   });
   const [formError, setFormError] = useState<string | null>(null);
 
-  // Seed with realistic records matching Screen 3 if empty
-  const defaultMockEmployees: Employee[] = [
-    { id: 1, employee_id: 'EMP001', full_name: 'Rahul Kumar', company_email: 'rahul.k@company.com', phone_number: '+91 98765 43210', department: 'IT', role_title: 'Employee', monitoring_policy: 'Standard', is_active: true, risk_level: 'High', created_at: '2026-01-10T08:00:00Z', updated_at: '2026-10-22T08:00:00Z' },
-    { id: 2, employee_id: 'EMP002', full_name: 'Priya Sharma', company_email: 'priya.s@company.com', phone_number: '+91 91234 56789', department: 'HR', role_title: 'Employee', monitoring_policy: 'Standard', is_active: true, risk_level: 'Critical', created_at: '2026-01-12T08:00:00Z', updated_at: '2026-10-22T08:00:00Z' },
-    { id: 3, employee_id: 'EMP003', full_name: 'Arun Mehta', company_email: 'arun.m@company.com', phone_number: '+91 87654 32109', department: 'Finance', role_title: 'Employee', monitoring_policy: 'Strict', is_active: true, risk_level: 'High', created_at: '2026-02-01T08:00:00Z', updated_at: '2026-10-22T08:00:00Z' },
-    { id: 4, employee_id: 'EMP004', full_name: 'Divya R', company_email: 'divya.r@company.com', phone_number: '+91 93456 78901', department: 'Marketing', role_title: 'Employee', monitoring_policy: 'Standard', is_active: true, risk_level: 'Low', created_at: '2026-02-15T08:00:00Z', updated_at: '2026-10-22T08:00:00Z' },
-    { id: 5, employee_id: 'EMP005', full_name: 'Karan V', company_email: 'karan.v@company.com', phone_number: '+91 99887 76655', department: 'IT', role_title: 'Employee', monitoring_policy: 'High', is_active: false, risk_level: 'Medium', created_at: '2026-03-01T08:00:00Z', updated_at: '2026-10-22T08:00:00Z' },
-    { id: 6, employee_id: 'EMP006', full_name: 'Sneha T', company_email: 'sneha.t@company.com', phone_number: '+91 91765 44321', department: 'HR', role_title: 'Employee', monitoring_policy: 'Standard', is_active: true, risk_level: 'Low', created_at: '2026-03-10T08:00:00Z', updated_at: '2026-10-22T08:00:00Z' },
-    { id: 7, employee_id: 'EMP007', full_name: 'Adithya R', company_email: 'adithya.r@company.com', phone_number: '+91 97890 12345', department: 'Finance', role_title: 'Employee', monitoring_policy: 'Strict', is_active: true, risk_level: 'Medium', created_at: '2026-04-01T08:00:00Z', updated_at: '2026-10-22T08:00:00Z' },
-    { id: 8, employee_id: 'EMP008', full_name: 'Nithya S', company_email: 'nithya.s@company.com', phone_number: '+91 95567 88990', department: 'Marketing', role_title: 'Employee', monitoring_policy: 'Standard', is_active: true, risk_level: 'Low', created_at: '2026-04-12T08:00:00Z', updated_at: '2026-10-22T08:00:00Z' },
-  ];
-
   const loadEmployees = async () => {
     setLoading(true);
     try {
@@ -53,14 +43,9 @@ export const EmployeeManagementPage: React.FC = () => {
         department: departmentFilter !== 'All Departments' ? departmentFilter : undefined,
         search: search.trim() || undefined,
       });
-      if (data && data.length > 0) {
-        setEmployees(data);
-      } else {
-        setEmployees(defaultMockEmployees);
-      }
+      setEmployees(data); setPageError('');
     } catch (err) {
-      console.warn('Using mock employee records:', err);
-      setEmployees(defaultMockEmployees);
+      setEmployees([]); setPageError((err as Error).message);
     } finally {
       setLoading(false);
     }
@@ -111,30 +96,13 @@ export const EmployeeManagementPage: React.FC = () => {
       setShowAddModal(false);
       loadEmployees();
     } catch (err: any) {
-      // Add locally for instant UI responsiveness
-      const newEmp: Employee = {
-        id: Date.now(),
-        employee_id: formData.employee_id,
-        full_name: formData.full_name,
-        company_email: formData.company_email,
-        phone_number: formData.phone_number,
-        department: formData.department,
-        role_title: formData.role_title,
-        monitoring_policy: formData.monitoring_policy,
-        is_active: true,
-        risk_level: 'Low',
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      };
-      setEmployees([newEmp, ...employees]);
-      setShowAddModal(false);
+      setFormError(err.message);
     }
   };
 
-  const handleDelete = (emp: Employee) => {
-    if (window.confirm(`Delete employee record for ${emp.full_name}?`)) {
-      setEmployees(employees.filter((e) => e.employee_id !== emp.employee_id));
-    }
+  const handleDelete = async (emp: Employee) => {
+    if (!window.confirm(`Remove ${emp.full_name}'s account and archive their directory record? Historical events are retained.`)) return;
+    try { await api.deleteEmployee(emp.employee_id); await loadEmployees(); } catch(e) {setPageError((e as Error).message);}
   };
 
   return (
@@ -150,14 +118,15 @@ export const EmployeeManagementPage: React.FC = () => {
           </p>
         </div>
 
-        <button
-          onClick={handleOpenAdd}
+        {isOwner && <button
+          onClick={onManageAccounts}
           className="flex items-center gap-2 px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-xs font-semibold shadow-xs transition self-start sm:self-auto"
         >
           <UserPlus className="w-4 h-4" />
-          <span>+ Add Employee</span>
-        </button>
+          <span>Create login & invite</span>
+        </button>}
       </div>
+      {pageError && <p role="alert" className="text-red-600 text-sm">{pageError}</p>}
 
       {/* Filter Bar matching Screen 3 */}
       <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -260,23 +229,13 @@ export const EmployeeManagementPage: React.FC = () => {
                   </td>
                   <td className="py-3 px-4 text-right">
                     <div className="flex items-center justify-end gap-1.5">
-                      <button
-                        onClick={() => {
-                          setSelectedEmp(emp);
-                          setShowEditModal(true);
-                        }}
-                        className="p-1.5 text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition"
-                        title="Edit Employee"
-                      >
-                        <Edit className="w-3.5 h-3.5" />
-                      </button>
-                      <button
+                      {isOwner && emp.is_active && <button
                         onClick={() => handleDelete(emp)}
                         className="p-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition"
                         title="Delete Employee"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      </button>}
                     </div>
                   </td>
                 </tr>
@@ -288,24 +247,9 @@ export const EmployeeManagementPage: React.FC = () => {
         {/* Pagination matching Screen 3 */}
         <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
           <span>
-            Showing 1-{filteredEmployees.length} of 128
+            Showing {filteredEmployees.length} of {employees.length} loaded records
           </span>
 
-          <div className="flex items-center gap-1">
-            <button className="px-2 py-1 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50">
-              <ChevronLeft className="w-3.5 h-3.5" />
-            </button>
-            <button className="px-2.5 py-1 rounded bg-sky-600 text-white font-semibold">1</button>
-            <button className="px-2.5 py-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800">2</button>
-            <button className="px-2.5 py-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800">3</button>
-            <button className="px-2.5 py-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800">4</button>
-            <button className="px-2.5 py-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800">5</button>
-            <span className="px-1 text-slate-400">...</span>
-            <button className="px-2.5 py-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800">16</button>
-            <button className="px-2 py-1 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800">
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
         </div>
       </div>
 

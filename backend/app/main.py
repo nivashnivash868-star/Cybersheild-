@@ -18,7 +18,7 @@ from app.worker import run_forever
 from app.routers import (
     dashboard, phishing, file_analysis, network,
     incidents, forensics, events, system,
-    auth, employees, monitoring, dlp, url_warning, alerts, users, blocklist, feeds, zetaris, soc, admin
+    auth, employees, monitoring, dlp, url_warning, alerts, users, blocklist, feeds, zetaris, soc, admin, phone_intel, reports
 )
 
 # Configure logging
@@ -114,7 +114,7 @@ api_routers = [
     (blocklist.router, []),                  # per route
     (zetaris.router, []),                    # per route
     (soc.router, []),                        # per route
-    (admin.router, []),                      # administrators only (per route)
+    (admin.router, []), (phone_intel.router, []), (reports.router, _STAFF),                      # administrators only (per route)
     (employees.router, _ANY_USER),           # staff-only except an employee's own events (per route)
     (monitoring.router, _STAFF), (dlp.router, _STAFF), (alerts.router, _STAFF), (dashboard.router, _STAFF),
     (file_analysis.router, _STAFF), (network.router, _STAFF), (incidents.router, _STAFF),
@@ -153,7 +153,7 @@ if frontend_dist.exists() and (frontend_dist / "index.html").exists():
     # Serve index.html for root path
     @app.get("/")
     async def serve_root():
-        return FileResponse(frontend_dist / "index.html")
+        return FileResponse(frontend_dist / "index.html", headers={"Cache-Control": "no-store"})
 
     # Catch-all route for SPA client-side routes and static files
     @app.get("/{full_path:path}")
@@ -162,10 +162,12 @@ if frontend_dist.exists() and (frontend_dist / "index.html").exists():
         if full_path.startswith("api") or full_path in ("docs", "redoc", "openapi.json"):
             return JSONResponse(status_code=404, content={"detail": f"Route '/{full_path}' not found"})
 
-        file_path = frontend_dist / full_path
+        file_path = (frontend_dist / full_path).resolve()
+        if not file_path.is_relative_to(frontend_dist.resolve()):
+            return JSONResponse(status_code=404, content={"detail": "Not found"})
         if file_path.is_file():
             return FileResponse(file_path)
-        return FileResponse(frontend_dist / "index.html")
+        return FileResponse(frontend_dist / "index.html", headers={"Cache-Control": "no-store"})
 else:
     logger.info("Frontend dist not found; running in standalone API mode.")
     @app.get("/")

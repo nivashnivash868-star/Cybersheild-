@@ -5,14 +5,15 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.models import ThreatAnalysis, SecurityEvent, AuditLog
+from app.models import ThreatAnalysis, SecurityEvent, AuditLog, User
+from app.utils.auth import require_authenticated_user
 from app.schemas import PhishingAnalysisRequest, PhishingAnalysisResponse
 from app.services.phishing_engine import phishing_detector
 
 router = APIRouter(prefix="/phishing", tags=["Phishing & Scam Detection"])
 
 @router.post("/analyze", response_model=PhishingAnalysisResponse)
-def analyze_phishing_submission(request: PhishingAnalysisRequest, db: Session = Depends(get_db)):
+def analyze_phishing_submission(request: PhishingAnalysisRequest, db: Session = Depends(get_db), user: User = Depends(require_authenticated_user)):
     sub_type = request.submission_type.lower()
     
     if sub_type == "url":
@@ -56,7 +57,8 @@ def analyze_phishing_submission(request: PhishingAnalysisRequest, db: Session = 
             dest_ip=None,
             domain=result.features_extracted.get("hostname") if sub_type == "url" else None,
             file_hash=None,
-            user_account=request.sender_info,
+            user_account=user.email,
+            employee_id=user.employee_id,
             evidence=result.explanation,
             analysis_status="Analyzed",
             recommended_action=result.recommended_precautions[0] if result.recommended_precautions else "Monitor"
@@ -66,7 +68,7 @@ def analyze_phishing_submission(request: PhishingAnalysisRequest, db: Session = 
     # Log action in audit trail
     audit = AuditLog(
         action="PHISHING_ANALYSIS_RUN",
-        actor="SOC Analyst / Portal User",
+        actor=user.email,
         resource_type="ThreatAnalysis",
         resource_id=result.analysis_id,
         details=f"Analyzed {sub_type} target '{result.target[:40]}'. Score: {result.risk_score}/100 ({result.risk_category})."

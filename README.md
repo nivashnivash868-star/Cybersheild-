@@ -1,3 +1,5 @@
+> **Updated onboarding, deployment configuration and security notes:** [UPGRADE-README.md](UPGRADE-README.md).
+
 # CYBERSHIELD AI
 
 **Security operations · Explainable triage · Human-approved response**
@@ -43,7 +45,7 @@ docker compose up --build   # app on http://localhost:8000 (set APP_PORT to chan
 ```
 
 Sign in with the bootstrap administrator and choose a new password when asked. For a local mail inbox add
-`--profile dev` and set `SMTP_HOST=mailpit SMTP_PORT=1025 SMTP_SECURITY=none`; messages appear at
+`--profile dev` and set `ENVIRONMENT=development SMTP_HOST=mailpit SMTP_PORT=1025 SMTP_SECURITY=none`; messages appear at
 http://localhost:8025.
 
 ### Without Docker, for development

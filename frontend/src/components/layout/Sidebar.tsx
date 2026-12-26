@@ -33,6 +33,7 @@ export type NavTab =
   | 'notifications'
   | 'blocklist'
   | 'zetaris'
+  | 'phone_intel'
   | 'administration'
   | 'soc_ops'
   | 'admin_overview'
@@ -485,6 +486,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </>
             )}
 
+            {userRole === 'Super Admin' && <button onClick={()=>handleNav('phone_intel')} className={'w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-semibold '+(currentTab==='phone_intel'?'bg-sky-600 text-white':'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800')}><ShieldAlert className="w-4 h-4"/> Phone intelligence</button>}
             {isAdmin && (
               <button
                 onClick={() => handleNav('administration')}

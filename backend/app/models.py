@@ -433,3 +433,14 @@ class FeedToken(Base):
     last_fetched_at = Column(DateTime, nullable=True)
     last_fetched_version = Column(String(64), nullable=True)
     last_fetched_ip = Column(String(64), nullable=True)
+
+
+class PhoneThreatReport(Base):
+    """Case-linked internal fraud/spam observations; never store raw phone numbers."""
+    __tablename__ = "phone_threat_reports"
+    id = Column(Integer, primary_key=True)
+    number_digest = Column(String(64), index=True, nullable=False)
+    incident_id = Column(String(64), index=True, nullable=False)
+    category = Column(String(32), nullable=False)
+    reported_at = Column(DateTime, default=naive_utc_now, index=True, nullable=False)
+    __table_args__ = (Index("uq_phone_report_case", "number_digest", "incident_id", unique=True),)

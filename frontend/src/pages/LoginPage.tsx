@@ -27,6 +27,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ resume, onLoginSuccess }) 
   const activating = params.get('activate') === '1';
 
   const [stage, setStage] = useState<Stage>(resetToken ? 'reset' : 'credentials');
+  const [ownerPortal, setOwnerPortal] = useState(params.get('admin') === '1');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -62,6 +63,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ resume, onLoginSuccess }) 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       await fn();
     } catch (e: any) {
@@ -74,7 +76,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ resume, onLoginSuccess }) 
   const submitCredentials = (e: React.FormEvent) => {
     e.preventDefault();
     void run(async () => {
-      const state = await api.login({ email: email.trim(), password });
+      const state = await api.login({ email: email.trim(), password, owner_portal: ownerPortal });
       setPassword('');
       await enterStage(state);
     });
@@ -137,7 +139,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ resume, onLoginSuccess }) 
   );
 
   const titles: Record<Stage, [string, string]> = {
-    credentials: ['Welcome Back', 'Sign in to your CYBERSHIELD AI account'],
+    credentials: [ownerPortal ? 'Super Admin Sign In' : 'Welcome Back', ownerPortal ? 'Owner-only access · MFA protected' : 'Sign in to your CYBERSHIELD AI account'],
     mfa_verify: ['Two-step verification', 'Enter the 6-digit code from your authenticator app'],
     mfa_enroll: ['Set up two-step verification', 'Your role requires an authenticator app before you can continue'],
     change_password: ['Choose a new password', 'You must replace your temporary password before continuing'],
@@ -233,6 +235,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ resume, onLoginSuccess }) 
 
             {stage === 'credentials' && (
               <form onSubmit={submitCredentials} className="space-y-4">
+                <div className="flex gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-semibold">
+                  <button type="button" onClick={() => {setOwnerPortal(false); setError(null);}} className={'flex-1 rounded-md py-2 ' + (!ownerPortal ? 'bg-sky-600 text-white' : 'text-slate-500')}>Staff sign in</button>
+                  <button type="button" onClick={() => {setOwnerPortal(true); setError(null);}} className={'flex-1 rounded-md py-2 ' + (ownerPortal ? 'bg-sky-600 text-white' : 'text-slate-500')}>Super Admin</button>
+                </div>
                 {field('Email address', <Mail className="w-4 h-4" />,
                   <input type="email" required autoComplete="username" value={email}
                     onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" className={inputClass} />)}

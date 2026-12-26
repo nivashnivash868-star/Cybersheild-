@@ -6,6 +6,7 @@ _tmp = tempfile.mkdtemp(prefix="cs-test-")
 os.environ.update({
     "ENVIRONMENT": "development",
     "DEMO_MODE": "true",
+    "OWNER_EMAIL": "admin@cybershield.corp",
     "SECRET_KEY": "test-secret-key-0123456789-0123456789-abcdef",
     "SQLITE_URL": f"sqlite:///{_tmp}/test.db",
     "MFA_ENFORCED": "false",

@@ -456,8 +456,8 @@ export interface MonitoringSource {
   name: string;
   source_type: string;
   description: string;
-  status: 'ONLINE' | 'DEGRADED' | 'OFFLINE';
-  event_count: number;
+  status: string;
+  events_ingested_count: number;
   last_heartbeat: string;
   is_simulated: boolean;
   config_meta?: Record<string, any>;

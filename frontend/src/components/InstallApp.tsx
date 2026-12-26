@@ -1,0 +1,10 @@
+import React,{useEffect,useState} from 'react';
+type InstallEvent=Event&{prompt:()=>Promise<void>;userChoice:Promise<{outcome:string}>};
+export const InstallApp:React.FC=()=>{
+ const [open,setOpen]=useState(new URLSearchParams(location.search).get('install')==='1');
+ const [prompt,setPrompt]=useState<InstallEvent|null>(null);
+ const [installed,setInstalled]=useState(window.matchMedia('(display-mode: standalone)').matches);
+ useEffect(()=>{const onPrompt=(event:Event)=>{event.preventDefault();setPrompt(event as InstallEvent)};const onInstall=()=>{setInstalled(true);setOpen(false);setPrompt(null)};window.addEventListener('beforeinstallprompt',onPrompt);window.addEventListener('appinstalled',onInstall);return()=>{window.removeEventListener('beforeinstallprompt',onPrompt);window.removeEventListener('appinstalled',onInstall)}},[]);
+ if(installed)return null;
+ return <><button type="button" className="fixed bottom-3 right-3 z-40 bg-sky-700 text-white shadow-lg rounded-full px-4 py-2 text-xs font-semibold" onClick={()=>setOpen(true)}>Install app</button>{open&&<div role="dialog" aria-modal="true" className="fixed inset-0 bg-slate-950/70 z-50 flex items-center justify-center p-4"><section className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white rounded-xl p-6 max-w-md space-y-3"><h2 className="text-lg font-bold">Install CyberShield AI</h2>{prompt?<button className="w-full px-3 py-2 bg-sky-600 text-white rounded-lg" onClick={async()=>{try{await prompt.prompt();const choice=await prompt.userChoice;if(choice.outcome==='accepted')setOpen(false);setPrompt(null)}catch{setPrompt(null)}}}>Install now</button>:<><p className="text-sm">iPhone/iPad: open in Safari, tap Share, then Add to Home Screen.</p><p className="text-sm">Android/desktop: open in a supported browser, then choose Install app or Add to Home Screen from its menu.</p></>}<p className="text-xs text-slate-500">Requires a secure HTTPS connection. Security records are never cached for offline use.</p><button className="text-sm text-sky-600 font-semibold" onClick={()=>setOpen(false)}>Close</button></section></div>}</>;
+};

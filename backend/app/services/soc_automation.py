@@ -321,8 +321,8 @@ def _zetaris_evidence(entities: List[str]) -> Dict[str, Any]:
                                     "timeline_entries": len(r["timeline"])})
                 except ValueError:
                     continue
-    except ZetarisError as exc:
-        return {"available": False, "reason": f"Zetaris query failed: {exc}"}
+    except (ZetarisError, ImportError, OSError, ValueError) as exc:
+        return {"available": False, "reason": f"Zetaris query or transport failed: {type(exc).__name__}"}
     return {"available": True, "results": results}
 
 
@@ -628,6 +628,8 @@ def decide(db: Session, req: DecisionRequest, user: User, decision: str, note: O
         account = proposal["account"].lower()
         target = db.query(User).filter(func.lower(User.email) == account).first()
         emp = db.query(Employee).filter(func.lower(Employee.company_email) == account).first()
+        if target is not None and target.role == "Super Admin":
+            raise HTTPException(409, "The sole owner account cannot be disabled through incident automation.")
         if target is not None:
             target.is_active = False
             now = naive_utc_now()

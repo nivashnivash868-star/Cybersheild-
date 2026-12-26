@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { Sidebar, NavTab } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
 import { LoginPage } from './pages/LoginPage';
@@ -11,7 +11,7 @@ import { DLPPage } from './pages/DLPPage';
 import { URLWarningModal } from './pages/URLWarningModal';
 import { IncidentResponsePage } from './pages/IncidentResponsePage';
 import { EmployeeDashboardPage } from './pages/EmployeeDashboardPage';
-import { ReportsPage } from './pages/ReportsPage';
+const ReportsPage = lazy(()=>import('./pages/ReportsPage').then(m=>({default:m.ReportsPage})));
 import { NotificationsPage } from './pages/NotificationsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { ForensicsPage } from './pages/ForensicsPage';
@@ -21,6 +21,7 @@ import { SystemStatusPage } from './pages/SystemStatusPage';
 import { api, UNAUTHORIZED_EVENT } from './api/client';
 import { BlocklistPage } from './pages/BlocklistPage';
 import { ZetarisPage } from './pages/ZetarisPage';
+const PhoneIntelligencePage = lazy(()=>import('./pages/PhoneIntelligencePage').then(m=>({default:m.PhoneIntelligencePage})));
 import { AdministrationPage } from './pages/AdministrationPage';
 import { SocOperationsPage } from './pages/SocOperationsPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
@@ -73,7 +74,7 @@ export function App() {
   };
 
   useEffect(() => {
-    if (currentUser) {
+    if (currentUser && currentUser.role !== "Employee") {
       fetchGlobalMetrics();
       const interval = setInterval(fetchGlobalMetrics, 30000);
       return () => clearInterval(interval);
@@ -172,6 +173,7 @@ export function App() {
             onToggleSidebar={() => setIsMobileSidebarOpen(!isMobileSidebarOpen)}
             onSearch={handleGlobalSearch}
             onOpenProfileSettings={() => setCurrentTab('settings')}
+            onOpenNotifications={() => setCurrentTab('notifications')}
           />
 
           {/* Active View Content (13 Mockup Screens) */}
@@ -185,7 +187,7 @@ export function App() {
             )}
 
             {/* Screen 3: Employee Management */}
-            {currentTab === 'employees' && <EmployeeManagementPage />}
+            {currentTab === 'employees' && <EmployeeManagementPage currentUser={currentUser} onManageAccounts={()=>setCurrentTab('administration')} />}
 
             {/* Screen 4: Monitoring Center (Web Activity, Email, Files, Sources) */}
             {currentTab === 'monitoring_web' && <MonitoringCenterPage initialSubTab="web" />}
@@ -231,7 +233,7 @@ export function App() {
             )}
 
             {/* Screen 11: Reports & Analytics */}
-            {currentTab === 'reports' && <ReportsPage />}
+            {currentTab === 'reports' && <Suspense fallback={<p>Loading report…</p>}><ReportsPage /></Suspense>}
 
             {/* Screen 12: Notifications */}
             {currentTab === 'notifications' && <NotificationsPage currentUser={currentUser} />}
@@ -256,6 +258,7 @@ export function App() {
 
             {currentTab === 'soc_ops' && <SocOperationsPage currentUser={currentUser} onSelectIncident={handleSelectIncidentFromStream} />}
 
+            {currentTab === 'phone_intel' && currentUser.role === 'Super Admin' && <Suspense fallback={<p>Loading intelligence…</p>}><PhoneIntelligencePage /></Suspense>}
             {currentTab === 'administration' && <AdministrationPage currentUser={currentUser} />}
 
             {currentTab === 'zetaris' && <ZetarisPage currentUser={currentUser} onNavigateToTab={setCurrentTab} />}

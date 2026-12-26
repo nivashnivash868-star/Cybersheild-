@@ -18,6 +18,7 @@ import uuid
 from datetime import timedelta
 from email.message import EmailMessage
 from typing import Optional
+from urllib.parse import urlsplit
 
 import httpx
 from sqlalchemy import update
@@ -172,6 +173,13 @@ def process_outbox(db: Session, batch: int = 20) -> dict:
                     stats["not_configured"] += 1
                     db.commit()
                     continue
+                if row.recipient_type in ("ACCOUNT", "ACCOUNT_INVITE") and not settings.is_development:
+                    base = urlsplit(settings.PUBLIC_BASE_URL)
+                    if base.scheme != "https" or not base.hostname or base.hostname in ("localhost", "127.0.0.1"):
+                        row.delivery_status, row.last_error = "NOT_CONFIGURED", "Set PUBLIC_BASE_URL to the public HTTPS app URL."
+                        stats["not_configured"] += 1
+                        db.commit()
+                        continue
                 provider_id = send_email(row.recipient_address, row.title, row.message_body or row.body_preview)
             elif row.channel == "SMS":
                 if not sms_configured():
@@ -197,7 +205,7 @@ def process_outbox(db: Session, batch: int = 20) -> dict:
             stats["failed"] += 1
         except Exception as exc:  # network / provider outage: retry with backoff
             row.retry_count += 1
-            row.last_error = f"{type(exc).__name__}: {exc}"[:500]
+            row.last_error = f"{type(exc).__name__}: transport error; check server configuration."
             if row.retry_count >= settings.ALERT_MAX_ATTEMPTS:
                 row.delivery_status = "FAILED"
                 stats["failed"] += 1

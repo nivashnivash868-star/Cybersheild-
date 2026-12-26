@@ -33,6 +33,8 @@ def test_planted_attack_is_found_without_drowning_in_false_positives(db, monkeyp
     gen = _generator()
     fake = FakeZetaris()
     _load(fake, gen)
+    from app.services import zetaris
+    monkeypatch.setattr(zetaris, "ZetarisClient", lambda: client_for(fake))
     monkeypatch.setattr(settings, "ZETARIS_ORG_ID", int(ORG_ID))
     monkeypatch.setattr(settings, "ZETARIS_API_KEY", API_KEY)
     monkeypatch.setattr(settings, "ZETARIS_TABLE_AUTH", "auth_logs")

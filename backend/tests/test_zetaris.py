@@ -135,7 +135,9 @@ def test_unreachable_server_is_reported():
 
 
 # --- ingestion ---------------------------------------------------------------------------------------------------
-def test_ingest_turns_zetaris_rows_into_correlated_alerting_events(fake, configured, clean_events, db):
+def test_ingest_turns_zetaris_rows_into_correlated_alerting_events(fake, configured, clean_events, db, monkeypatch):
+    from app.services import zetaris
+    monkeypatch.setattr(zetaris, "ZetarisClient", lambda: client_for(fake))
     with client_for(fake) as c:
         report = zetaris_ingest.run_ingest(db, c)
     assert report["status"] == "ok" and all(s["status"] == "OK" for k, s in report["sources"].items() if k in zetaris_ingest.SOURCES)

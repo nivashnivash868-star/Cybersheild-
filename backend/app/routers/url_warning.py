@@ -13,7 +13,9 @@ from app.services.alert_engine import alert_engine
 router = APIRouter(prefix="/url", tags=["URL Warning & Gateway Protection"])
 
 @router.post("/inspect", response_model=URLWarningInspectResponse)
-def inspect_url_for_warning(payload: URLWarningInspectRequest, db: Session = Depends(get_db)):
+def inspect_url_for_warning(payload: URLWarningInspectRequest, db: Session = Depends(get_db), user: User = Depends(require_authenticated_user)):
+    if user.role == "Employee":
+        payload.employee_email = user.email
     """
     Inspects URL accessed by an employee. If flagged as elevated risk,
     generates an enterprise warning interstitial response and creates a SOC alert.
@@ -31,7 +33,7 @@ def inspect_url_for_warning(payload: URLWarningInspectRequest, db: Session = Dep
         sec_event = SecurityEvent(
             event_id=f"SEC-URL-WARN-{uuid.uuid4().hex[:12].upper()}",
             timestamp=now,
-            event_source="Browser Web Gateway Sensor",
+            event_source="User-submitted URL inspection",
             threat_category=f"Suspicious URL Access Attempt ({analysis.risk_category})",
             risk_score=analysis.risk_score,
             severity=analysis.risk_category,
@@ -40,7 +42,7 @@ def inspect_url_for_warning(payload: URLWarningInspectRequest, db: Session = Dep
             domain=domain,
             file_hash=None,
             user_account=payload.employee_email or "unknown-employee",
-            employee_id=None,
+            employee_id=user.employee_id if user.role == "Employee" else None,
             evidence=f"Employee attempted to navigate to high-risk destination '{payload.url}'. {analysis.explanation}",
             analysis_status="Analyzed",
             recommended_action="Block target URL on perimeter DNS and proxy filter; notify user of credential hazard.",
@@ -60,7 +62,7 @@ def inspect_url_for_warning(payload: URLWarningInspectRequest, db: Session = Dep
         db.commit()
 
     advisory = (
-        f"CYBERSHIELD AI Gateway intercepted an outbound request to '{domain}'. "
+        f"CYBERSHIELD AI inspected the submitted URL '{domain}'. "
         f"This destination exhibits traits of {analysis.risk_category} Risk credential harvesting or scam infrastructure."
         if is_dangerous else
         f"URL '{domain}' evaluated as nominal risk. No malicious indicators found."
