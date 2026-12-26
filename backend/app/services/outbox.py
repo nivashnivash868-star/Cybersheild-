@@ -158,10 +158,23 @@ def process_outbox(db: Session, batch: int = 20) -> dict:
         NotificationDelivery.next_attempt_at <= now,
     ).order_by(NotificationDelivery.id).limit(batch).all()]
 
+    return _deliver(db, ids, now, stats)
+
+
+def deliver_invite(db: Session, row_id: int) -> None:
+    """Attempt just the committed invite, never flush other users' queued mail."""
+    _deliver(db, [row_id], naive_utc_now(),
+             {"sent": 0, "failed": 0, "retried": 0, "not_configured": 0}, invite_only=True)
+
+
+def _deliver(db, ids, now, stats, *, invite_only=False):
     for row_id in ids:
-        claimed = db.execute(update(NotificationDelivery).where(
-            NotificationDelivery.id == row_id, NotificationDelivery.delivery_status == "QUEUED",
-        ).values(delivery_status="SENDING", next_attempt_at=now)).rowcount
+        filters = [NotificationDelivery.id == row_id, NotificationDelivery.delivery_status == "QUEUED"]
+        if invite_only:
+            filters.extend([NotificationDelivery.channel == "EMAIL",
+                            NotificationDelivery.recipient_type == "ACCOUNT_INVITE"])
+        claimed = db.execute(update(NotificationDelivery).where(*filters).values(
+            delivery_status="SENDING", next_attempt_at=now)).rowcount
         db.commit()
         if not claimed:
             continue
@@ -206,7 +219,7 @@ def process_outbox(db: Session, batch: int = 20) -> dict:
         except Exception as exc:  # network / provider outage: retry with backoff
             row.retry_count += 1
             row.last_error = f"{type(exc).__name__}: transport error; check server configuration."
-            if row.retry_count >= settings.ALERT_MAX_ATTEMPTS:
+            if (invite_only and not settings.OUTBOX_WORKER_ENABLED) or row.retry_count >= settings.ALERT_MAX_ATTEMPTS:
                 row.delivery_status = "FAILED"
                 stats["failed"] += 1
             else:

@@ -13,6 +13,19 @@ const when = (iso: string | null) => (iso ? new Date(/[zZ]$/.test(iso) ? iso : i
 const field = 'px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-white';
 const card = 'bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800';
 
+function composeInvite(email: string) {
+  const link = window.location.origin + '/';
+  const body = [
+    'Hello,', '',
+    'Your CyberShield AI account is ready. Sign in with your work email at ' + link,
+    'You can also install the app at ' + link + '?install=1',
+    '', 'Your administrator will share your temporary password separately. Change it at first sign-in.',
+    'If you did not expect this invitation, contact your administrator.'
+  ].join('\n');
+  const query = new URLSearchParams({ view: 'cm', fs: '1', to: email, su: 'Your CyberShield AI invitation', body });
+  return 'https://mail.google.com/mail/?' + query.toString();
+}
+
 export const AdministrationPage: React.FC<Props> = ({ currentUser }) => {
   const isSuper = currentUser.role === 'Super Admin';
   const roleChoices: UserRole[] = ['Security Administrator', 'SOC Analyst', 'Employee'];
@@ -78,7 +91,7 @@ export const AdministrationPage: React.FC<Props> = ({ currentUser }) => {
 
   const createUser = (e: React.FormEvent) => {
     e.preventDefault();
-    void act(`Created ${form.email}. Invitation recorded; check email status below. Share the temporary password privately.`, async () => {
+    void act(`Created ${form.email}. Check the invitation status below. Share the temporary password privately.`, async () => {
       await api.createUser({
         email: form.email, full_name: form.full_name, role: form.role, department: form.department || undefined,
         temporary_password: form.temporary_password,
@@ -114,8 +127,14 @@ export const AdministrationPage: React.FC<Props> = ({ currentUser }) => {
       {tab === 'users' && (
         <>
           {isSuper && <div className={card + ' p-4 text-xs space-y-2'}>
-            <div className="flex items-center justify-between"><h2 className="text-sm font-semibold">User onboarding</h2><span className={invites?.configured ? 'text-emerald-600' : 'text-amber-600'}>{invites?.configured ? 'SMTP configured · delivery tracked' : 'Email transport not configured'}</span></div>
-            <p className="text-slate-500">Create an account and set a private temporary password. An invitation with sign-in and installation links is queued automatically. Passwords are never emailed.</p>
+            <div className="flex items-center justify-between"><h2 className="text-sm font-semibold">User onboarding</h2><span className={invites?.configured ? 'text-emerald-600' : 'text-amber-600'}>{invites?.configured ? 'Automatic invitations enabled' : 'Automatic email needs setup'}</span></div>
+            <p className="text-slate-500">{invites?.configured
+              ? 'Creating a user sends a sign-in link automatically. Share the temporary password separately.'
+              : 'Use Compose in Gmail beside an active account to review and send an invitation manually. Passwords are never included.'}</p>
+            {invites && !invites.configured && <details className="text-slate-600 dark:text-slate-300">
+              <summary className="cursor-pointer font-semibold">Enable automatic email</summary>
+              <p className="mt-2">For a Gmail owner, create a <a className="underline" href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer">Google app password</a>. Save it privately as <code>GMAIL_APP_PASSWORD</code> in the production environment and redeploy. You can also configure an SMTP provider. Use Resend invite for existing accounts.</p>
+            </details>}
           </div>}
           {isSuper && <form onSubmit={createUser} className={card + ' p-4 grid gap-3 md:grid-cols-6 items-end'}>
             <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 md:col-span-2">Work email
@@ -168,10 +187,14 @@ export const AdministrationPage: React.FC<Props> = ({ currentUser }) => {
                         <td className="py-3 px-4">{u.mfa_enabled ? <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400"><BadgeCheck className="w-3.5 h-3.5" />On</span> : <span className="text-slate-500">Off</span>}</td>
                         <td className="py-3 px-4 text-slate-600 dark:text-slate-400">{when(u.last_login)}</td>
                         <td className="py-3 px-4">{u.is_active ? 'Active' : <span className="text-red-600 dark:text-red-400 font-semibold">Deactivated</span>}</td>
-                        {isSuper && <td className="py-3 px-4"><span title={invite?.error || undefined} className={invite?.status === 'SENT' ? 'text-emerald-600' : 'text-slate-500'}>{invite?.status === 'SENT' ? 'Accepted by mail server' : invite?.status?.replace('_', ' ') || '—'}</span></td>}
+                        {isSuper && <td className="py-3 px-4"><span title={invite?.error || undefined} className={invite?.status === 'SENT' ? 'text-emerald-600' : 'text-slate-500'}>{invite?.status === 'SENT' ? 'Accepted by mail server' : invite?.status === 'NOT_CONFIGURED' ? 'Not sent · setup needed' : invite?.status?.replace('_', ' ') || '—'}</span>
+                          {invite?.error && <p className="text-red-600 text-xs mt-1">{invite.error}</p>}</td>}
                         <td className="py-3 px-4 text-right whitespace-nowrap space-x-3">
                           {isSuper && !self && <>
-                          {u.is_active && <button disabled={busy} onClick={() => void act(`Invitation requested for ${u.email}. Check delivery status.`, () => api.resendInvite(u.id), loadUsers)} className="text-violet-600 dark:text-violet-400 font-semibold hover:underline disabled:opacity-50">Resend invite</button>}
+                          {u.is_active && invites && (!invites.configured || invite?.status === 'FAILED') && (
+                            <a className="font-semibold text-sky-600 hover:underline" target="_blank" rel="noreferrer" href={composeInvite(u.email)}>Compose in Gmail</a>
+                          )}
+                          {u.is_active && invites?.configured && <button disabled={busy || invite?.status === 'SENDING'} onClick={() => void act(`Invitation requested for ${u.email}. Check delivery status.`, () => api.resendInvite(u.id), loadUsers)} className="text-violet-600 dark:text-violet-400 font-semibold hover:underline disabled:opacity-50">Resend invite</button>}
                           <button disabled={busy} onClick={() => void act(`MFA reset for ${u.email}. They must enrol again.`, () => api.resetUserMfa(u.id), loadUsers)} className="text-sky-600 dark:text-sky-400 font-semibold hover:underline disabled:opacity-50">Reset MFA</button>
                           <button disabled={busy} onClick={() => void act(`Signed ${u.email} out everywhere.`, () => api.revokeUserSessions(u.id))} className="text-sky-600 dark:text-sky-400 font-semibold hover:underline disabled:opacity-50">Sign out</button>
                           <button disabled={busy} onClick={() => {setReplacement(''); setPasswordTarget(u);}} className="text-sky-600 font-semibold hover:underline">Set password</button>

@@ -57,6 +57,7 @@ class Settings(BaseSettings):
     CORS_ORIGINS: List[str] = []
 
     # Alert transports. Email: SMTP. SMS: Twilio.
+    GMAIL_APP_PASSWORD: Optional[str] = None
     SMTP_HOST: Optional[str] = None
     SMTP_PORT: int = 587
     SMTP_USERNAME: Optional[str] = None
@@ -144,6 +145,15 @@ class Settings(BaseSettings):
             raise ValueError("OWNER_EMAIL must be a valid owner email.")
         if self.BOOTSTRAP_ADMIN_EMAIL and self.BOOTSTRAP_ADMIN_EMAIL.strip().lower() != self.OWNER_EMAIL:
             raise ValueError("BOOTSTRAP_ADMIN_EMAIL must match OWNER_EMAIL.")
+        # Keep an existing SMTP transport intact. Never pass a Gmail secret to a custom host.
+        if self.GMAIL_APP_PASSWORD and not self.SMTP_HOST and self.OWNER_EMAIL.endswith("@gmail.com"):
+            code = "".join(self.GMAIL_APP_PASSWORD.split())
+            if len(code) == 16:
+                self.SMTP_HOST = "smtp.gmail.com"
+                self.SMTP_PORT = 465
+                self.SMTP_SECURITY = "ssl"
+                self.SMTP_FROM = self.SMTP_USERNAME = self.OWNER_EMAIL
+                self.SMTP_PASSWORD = code
         if not self.is_development and self.SMTP_HOST and self.SMTP_SECURITY not in ("starttls", "ssl"):
             raise ValueError("SMTP must use TLS outside development.")
         if not self.SECRET_KEY:

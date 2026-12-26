@@ -13,7 +13,7 @@ from app.config import settings
 from app.database import get_db
 from app.models import AuditLog, Employee, NotificationDelivery, PasswordResetToken, User, UserSession, naive_utc_now
 from app.schemas import UserAdminUpdateRequest, UserCreateRequest, UserProfileResponse
-from app.services.outbox import email_configured, enqueue_email
+from app.services.outbox import deliver_invite, email_configured, enqueue_email
 from app.utils.auth import (
     ADMIN_ROLES, STAFF_ROLES, get_password_hash, require_roles, revoke_user_sessions, validate_password_strength,
 )
@@ -72,6 +72,13 @@ def _send_invite(db, user):
         status="QUEUED" if email_configured() else "NOT_CONFIGURED",
     )
     return row
+
+
+def _dispatch_invite(db, row):
+    # Vercel can freeze after the HTTP response. Finish the SMTP transaction before returning.
+    if not settings.OUTBOX_WORKER_ENABLED and row.delivery_status == "QUEUED":
+        deliver_invite(db, row.id)
+        db.refresh(row)
 
 
 def _revoke_credentials(db, user):
@@ -142,6 +149,7 @@ def create_user(payload: UserCreateRequest, request: Request, db: Session = Depe
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, "A user or directory entry already exists.")
+    _dispatch_invite(db, row)
     return user
 
 
@@ -154,6 +162,7 @@ def resend_invite(user_id: int, request: Request, db: Session = Depends(get_db),
     row = _send_invite(db, user)
     _audit(db, admin, "USER_INVITE_RESENT", user, f"Invitation {row.delivery_status} for {user.email}.")
     db.commit()
+    _dispatch_invite(db, row)
     return {"status": row.delivery_status}
 
 
